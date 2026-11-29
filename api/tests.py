@@ -739,3 +739,88 @@ class TeacherUrgentSendTests(SimpleTestCase):
                 patch.object(ds, 'patch_team_config'):
             ds.send_fresh_dashboard(MagicMock(), '수지역', '-100', '목록', None, {}, 'a', 'b', 't', no_link_preview=True)
         self.assertNotIn('reply_markup', enq.call_args[0][1])
+
+
+class HabjaeyangTextParseTests(SimpleTestCase):
+    SAMPLE = """/h
+[청년회 합재양 통합양식 Ver.]
+
+- 인도자/티엠자 : 홍길동/김철수
+- 섭외유형(도구) : 도구노방(누아)
+- 매칭 일시/장소 : 11.30(월)16:00/강남
+
+▪️ 인적사항
+• 이름(성별/나이) : 테스트(남/22)
+• 연락처 : 010-0000-0000
+• 거주지 :  미사역
+(과천까지 0분, 환승 0번)
+(센터까지 1시간 5분, 환승 2번)
+• MBTI : estj
+
+▪️ 환경
+• 학교(전공)/직장 : 세종대(반도체공학과)
+• 일정(학원, 동아리, 학생회, 알바 등) : 
+화목 -13시이후 일정 없음
+금-하루종일 괜찮음
+
+• 1년 환경 구체적으로(군입대, 여행, 수술, 본가이동 등) : X
+
+▪️ 합자 체크
+• 센터 환경 : ⭕️
+• 약물복용 : ❌
+• 정신질환 : ❌
+• 중복섭외 :❌
+"""
+
+    def test_parse_sample(self):
+        import datetime
+        from api.telegram.habjaeyang_text import parse
+        hj = parse(self.SAMPLE, today=datetime.date(2026, 11, 30))
+        self.assertEqual((hj['guide'], hj['tmName'], hj['path'], hj['tool']), ('홍길동', '김철수', '도구노방', '누아'))
+        self.assertEqual((hj['mtDate'], hj['mtTime'], hj['mtPlace']), ('2026-11-30', '16:00', '강남'))
+        self.assertEqual((hj['subName'], hj['gender'], hj['age'], hj['contact']), ('테스트', '남', '22', '010-0000-0000'))
+        self.assertEqual((hj['nearSt'], hj['mbti']), ('미사역', 'ESTJ'))
+        self.assertEqual((hj['gwacheonMin'], hj['centerMin'], hj['centerTransfer']), ('', '65분', '2회'))
+        self.assertEqual(hj['sch'], '화목 -13시이후 일정 없음\n금-하루종일 괜찮음')
+        self.assertEqual((hj['plan'], hj['centerEnv'], hj['drug'], hj['mental']), ('X', 'O', 'X', 'X'))
+        # 12월에 1월 매칭을 적으면 내년
+        self.assertEqual(parse(self.SAMPLE.replace('11.30', '1.5'), today=datetime.date(2026, 12, 20))['mtDate'], '2027-01-05')
+
+    def test_manual_rows_merge_and_link(self):
+        import datetime
+        from api.telegram import teacher_urgent as tu
+        today = datetime.date(2026, 11, 30)
+        cfg = {'teacherUrgentManual': {
+            '77': {'region': '6', 'revolution': 1, 'gender': '남', 'age': '22', 'mbti': 'ESTJ', 'mt_date': '2026-11-30',
+                   'mt_time': '16:00', 'match_location': '강남', 'chat_id': '-100'},
+            '78': {'region': '6', 'revolution': 0, 'gender': '여', 'age': '', 'mbti': '', 'mt_date': '2026-11-29',
+                   'mt_time': '10:00', 'match_location': '', 'chat_id': '-100'},  # 지난 건
+        }}
+        db = [{'sarang_id': 'A', 'mt_date': '2026-11-30', 'mt_time': '18:00'}]
+        with patch.object(tu.timezone, 'localdate', return_value=today):
+            rows, manual = tu._with_manual(cfg, '-100', db)
+        self.assertEqual([r['sarang_id'] for r in rows], ['h77', 'A'])
+        self.assertEqual(manual, {'h77': 77})
+        with patch('api.views.erp._norm_place', side_effect=lambda p: p):
+            text = tu.build_text(rows[:1], {'h77': tu._msg_link('-100123', 77)})
+        self.assertIn('🔫6지역 남 22살 16시 강남 ESTJ', text)
+        self.assertIn('https://t.me/c/123/77', text)
+
+    def test_handle_add_and_remove(self):
+        from api.telegram import habjaeyang_text as ht
+        client = MagicMock()
+        client.query_one.return_value = {'region': '6', 'revolution': '1'}
+        cfg = {'teacherUrgentChatId': '-100', 'teacherUrgentManual': {}}
+        with patch.object(ht, 'load_team_config', return_value=cfg), \
+             patch('api.telegram.team_config.patch_team_config') as pt, \
+             patch('api.telegram.teacher_urgent.send_teacher_urgent'), \
+             patch.object(ht, 'parse', return_value={**ht.parse(self.SAMPLE), 'mtDate': '2999-01-01'}):
+            msg = ht.handle(client, self.SAMPLE, -100, 55)
+            self.assertIn('명단에 올렸어', msg)
+            saved = pt.call_args[0][2]['teacherUrgentManual']['55']
+            self.assertEqual((saved['region'], saved['mt_time'], saved['match_location']), ('6', '16:00', '강남'))
+            self.assertNotIn('contact', saved)
+            self.assertIn('교사 급구 방에서만', ht.handle(client, self.SAMPLE, -999, 56))
+            cfg['teacherUrgentManual'] = {'55': {**saved}}
+            self.assertIn('뺐어', ht.handle(client, '/h', -100, 57, reply_to_id=55))
+            self.assertIsNone(pt.call_args[0][2]['teacherUrgentManual']['55'])

@@ -11,7 +11,7 @@ from api.clients.data_router import DataRouterClient
 from api.telegram.habjaeyang import HJ_REJECT_REASONS, refresh_hj_markup, refresh_hj_reason_markup
 from api.telegram.internal_auth import check_internal_auth
 from api.telegram.matching_dashboard import refresh_matching_dashboard_for_sarang
-from api.telegram import match_result_input
+from api.telegram import habjaeyang_text, match_result_input
 from api.telegram.name_lookup import find_open_matches
 from api.telegram.shed_union_dashboards import refresh_shed_tm, refresh_shed_unified, shed_groups_for_sarang
 from api.telegram.team_stats import refresh_team_stats_for_sarang
@@ -215,6 +215,23 @@ def _pick_message(name, found, cmd, teacher_name=''):
         shown = f'<code>{command} {teacher_name}</code>' if cmd == 't' else command
         lines.append(f"· {f['mt']} 인도자 {f['guide']} → {shown}")
     return '\n'.join(lines)
+
+
+@csrf_exempt
+def telegram_habjaeyang_text(request, *args, **kwargs):
+    """tel_router가 넘기는 "/h + 합재양 양식" — 교사 급구 명단에 올리고(답장 /h면 빼고) 답장 문구 반환."""
+    if request.method not in ['POST']:
+        return JsonResponse({"error": "method_not_allowed"}, status=405)
+    if not check_internal_auth(request):
+        return JsonResponse({'error': 'unauthorized'}, status=401)
+    body = _json_body(request)
+    try:
+        message = habjaeyang_text.handle(DataRouterClient(), str(body.get('text') or ''), body.get('chatId'),
+                                         body.get('messageId'), body.get('replyToId'))
+    except Exception as e:
+        logging.getLogger('api.views.internal_telegram').warning('[habjaeyang_text] failed', exc_info=True)
+        message = f'🚫 처리 실패: {e}'
+    return JsonResponse({'message': message})
 
 
 @csrf_exempt

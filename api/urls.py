@@ -281,6 +281,7 @@ internal_urlpatterns = [
     path('telegram/callback', internal_telegram.telegram_callback, name='internal_telegram_telegram_callback'),
     path('telegram/teacher-assign', internal_telegram.telegram_teacher_assign, name='internal_telegram_teacher_assign'),
     path('telegram/match-result', internal_telegram.telegram_match_result, name='internal_telegram_match_result'),
+    path('telegram/habjaeyang-text', internal_telegram.telegram_habjaeyang_text, name='internal_telegram_habjaeyang_text'),
 ]
 
 internal_cron_urlpatterns = [

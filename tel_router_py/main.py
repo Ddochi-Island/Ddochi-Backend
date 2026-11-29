@@ -1,4 +1,4 @@
-# tel_router 파이썬 최소 버전 — 텔레그램 웹훅 수신(/pair, /t_(교사입력), /r_(매칭 결과), 인라인 버튼 callback_query 처리) + main→발송 큐(/enqueue)
+# tel_router 파이썬 최소 버전 — 텔레그램 웹훅 수신(/pair, /t_(교사입력), /r_(매칭 결과), /h(합재양 양식), 인라인 버튼 callback_query 처리) + main→발송 큐(/enqueue)
 # ponytail: 대시보드 SPA/멀티봇/공유 리드 명령은 뺐음. 필요해지면 추가.
 import asyncio
 import logging
@@ -8,6 +8,7 @@ from fastapi import FastAPI, Header, HTTPException, Request, WebSocket, WebSocke
 
 import callback
 import config
+import habjaeyang_cmd
 import pairing
 import teacher_input
 import match_result_cmd
@@ -76,6 +77,13 @@ async def webhook(request: Request, x_telegram_bot_api_secret_token: str = Heade
         except Exception:
             logger.exception('pair handling failed')
             raise HTTPException(status_code=500, detail='pair_failed')
+        return {'ok': True}
+
+    if isinstance(text, str) and habjaeyang_cmd.is_command(text):
+        try:
+            await habjaeyang_cmd.handle_command(_http_client, message)
+        except Exception:
+            logger.exception('habjaeyang command handling failed')
         return {'ok': True}
 
     if isinstance(text, str) and teacher_input.is_teacher_command(text):

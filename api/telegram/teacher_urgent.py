@@ -1,5 +1,6 @@
 # 교사 급구 — 오늘~3일 뒤 매칭 중 교사가 안 정해진 건을 "N지역 성별 N살 N시 장소 MBTI" 목록으로(2026-11-26)
 import logging
+import datetime
 import time
 
 from django.utils import timezone
@@ -35,6 +36,16 @@ def fetch_rows(client):
             ORDER BY smh.MATCHED_AT""",
         [],
     )
+
+
+def _with_manual(cfg, chat_id, rows):
+    """/h로 올린 건(teacherUrgentManual: /h 메시지 id → 줄 값)을 DB 건과 합침 — 카드는 그 /h 메시지라 posted에 바로 넣을 키를 같이 반환."""
+    today = timezone.localdate()
+    end = (today + datetime.timedelta(days=3)).isoformat()
+    manual = [{**v, 'sarang_id': f'h{k}', 'msg_id': int(k)} for k, v in (cfg.get('teacherUrgentManual') or {}).items()
+              if v and v['chat_id'] == str(chat_id) and today.isoformat() <= v['mt_date'] <= end]
+    rows = sorted(list(rows) + manual, key=lambda r: (r['mt_date'], r['mt_time'] or ''))
+    return rows, {r['sarang_id']: r['msg_id'] for r in manual}
 
 
 def _line(r):
@@ -120,8 +131,8 @@ def send_teacher_urgent(client):
     chat_id = cfg.get('teacherUrgentChatId')
     if not chat_id:
         return {'skipped': True, 'reason': 'no_chat_id'}
-    rows = fetch_rows(client)
-    posted = _posted_cards(cfg, chat_id)  # sarang_id → 카드 메시지 id
+    rows, manual = _with_manual(cfg, chat_id, fetch_rows(client))
+    posted = {**_posted_cards(cfg, chat_id), **manual}  # sarang_id → 카드 메시지 id
     errors, sent_any = _post_cards(client, chat_id, rows, posted)
     keep = _save_cards(client, cfg, chat_id, rows, posted, errors)
     text = build_text(rows, {sid: _msg_link(chat_id, mid) for sid, mid in keep.items()})
@@ -138,8 +149,8 @@ def refresh_teacher_urgent(client):
     chat_id, msg_id = cfg.get('teacherUrgentChatId'), cfg.get('lastTeacherUrgentMsgId')
     if not chat_id or not msg_id or cfg.get('lastTeacherUrgentMsgDate') != timezone.localdate().isoformat():
         return {'skipped': True}
-    rows = fetch_rows(client)
-    posted = _posted_cards(cfg, chat_id)
+    rows, manual = _with_manual(cfg, chat_id, fetch_rows(client))
+    posted = {**_posted_cards(cfg, chat_id), **manual}
     errors, sent_any = _post_cards(client, chat_id, rows, posted)
     cards = _save_cards(client, cfg, chat_id, rows, posted, errors) if sent_any else posted
     text = build_text(rows, {sid: _msg_link(chat_id, mid) for sid, mid in cards.items()})
