@@ -723,9 +723,10 @@ class TeacherUrgentSendTests(SimpleTestCase):
             enq.return_value = {'ok': True, 'result': {'message_id': 88}}
             with patch.object(tu, 'fetch_rows', return_value=[row]), patch.object(tu, 'patch_team_config'), \
                     patch('api.telegram.habjaeyang._fetch', return_value={'x': 1}), patch('api.telegram.habjaeyang._build_text', return_value='카드'):
-                tu.refresh_teacher_urgent(MagicMock())
-            self.assertEqual([c.args[0] for c in enq.call_args_list], ['sendMessage', 'editMessageText'])
-            self.assertIn('https://t.me/c/3763878670/88', enq.call_args[0][1]['text'])
+                with patch.object(tu, 'send_fresh_dashboard') as sf:
+                    tu.refresh_teacher_urgent(MagicMock())
+            self.assertEqual([c.args[0] for c in enq.call_args_list], ['sendMessage'])  # 카드만, 목록은 새 메시지로
+            self.assertIn('https://t.me/c/3763878670/88', sf.call_args[0][3])
             cfg['lastTeacherUrgentMsgDate'] = '2000-01-01'  # 전날 목록은 그대로 둠
             enq.reset_mock()
             tu.refresh_teacher_urgent(MagicMock())

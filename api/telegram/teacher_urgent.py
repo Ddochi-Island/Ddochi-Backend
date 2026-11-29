@@ -133,7 +133,7 @@ def send_teacher_urgent(client):
 
 def refresh_teacher_urgent(client):
     """교사·날짜·결과 입력 때 — 오늘 올린 목록을 그 자리에서 고침(교사 정해진 사람은 바로 빠짐, 2026-11-28).
-    새로 들어온 사람은 카드도 바로 올려 링크를 닮."""
+    새로 들어온 사람은 카드도 바로 올리고 목록은 새 메시지로 다시 올림."""
     cfg = load_team_config(client, TEAM_ID)
     chat_id, msg_id = cfg.get('teacherUrgentChatId'), cfg.get('lastTeacherUrgentMsgId')
     if not chat_id or not msg_id or cfg.get('lastTeacherUrgentMsgDate') != timezone.localdate().isoformat():
@@ -143,5 +143,8 @@ def refresh_teacher_urgent(client):
     errors, sent_any = _post_cards(client, chat_id, rows, posted)
     cards = _save_cards(client, cfg, chat_id, rows, posted, errors) if sent_any else posted
     text = build_text(rows, {sid: _msg_link(chat_id, mid) for sid, mid in cards.items()})
+    if sent_any:  # 새 사람(새 합재양)이 들어오면 카드 아래로 목록을 새로 올림 — 같은 날 이전 목록은 지워짐(2026-11-29)
+        return send_fresh_dashboard(client, TEAM_ID, chat_id, text, None, cfg, 'lastTeacherUrgentMsgId', 'lastTeacherUrgentMsgDate',
+                                    'teacher_urgent', no_link_preview=True)
     return tel_router_client.enqueue('editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text,
                                                          'parse_mode': 'HTML', 'link_preview_options': {'is_disabled': True}})
