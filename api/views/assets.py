@@ -710,9 +710,11 @@ def submit_result(request, *args, **kwargs):
                                  SCHOOL_MAJOR_JOB = :13, SCHEDULE = :14, ENVIRONMENT_1Y = :15, APPLICATION_PURPOSE = :16,
                                  SELF_IMAGE = :17, DESIRED_IMAGE = :18, CHARACTER_NOTE = :19, ALERT_NOTE = :20, DISTANCE_BURDEN = :21,
                                  QNA = :22, ETC = :23,
-                                 HAS_CENTER_ENV = :24, IS_TAKING_MEDS = :25, HAS_MENTAL_ILLNESS = :26, ALERT_PUSH_OUT = :27
+                                 HAS_CENTER_ENV = :24, IS_TAKING_MEDS = :25, HAS_MENTAL_ILLNESS = :26, ALERT_PUSH_OUT = :27,
+                                 IS_HIGH3_STREET = GREATEST(IS_HIGH3_STREET, :29)
                            WHERE HAB_JAE_YANG_ID = :28""",
-                'args': hj_args_common + [existing['hab_jae_yang_id']],
+                # 고3 노방은 켜기만 — 작성 화면이 예전 값을 안 불러와서 다시 제출할 때 꺼지지 않게(2026-11-29)
+                'args': hj_args_common + [existing['hab_jae_yang_id'], _ox(hj.get('high3Street'))],
             }
         else:
             hj_stmt = {
@@ -723,14 +725,14 @@ def submit_result(request, *args, **kwargs):
                              SCHOOL_MAJOR_JOB, SCHEDULE, ENVIRONMENT_1Y, APPLICATION_PURPOSE,
                              SELF_IMAGE, DESIRED_IMAGE, CHARACTER_NOTE, ALERT_NOTE, DISTANCE_BURDEN,
                              QNA, ETC,
-                             HAS_CENTER_ENV, IS_TAKING_MEDS, HAS_MENTAL_ILLNESS, ALERT_PUSH_OUT)
+                             HAS_CENTER_ENV, IS_TAKING_MEDS, HAS_MENTAL_ILLNESS, ALERT_PUSH_OUT, IS_HIGH3_STREET)
                           VALUES (:1, :2, :3, :4, :5, :6, :7,
                                   CASE WHEN :8 IS NOT NULL THEN TO_TIMESTAMP(:9, 'YYYY-MM-DD"T"HH24:MI') END, :10,
                                   :11, :12, :13, :14,
                                   :15, :16, :17, :18,
                                   :19, :20, :21, :22, :23,
-                                  :24, :25, :26, :27, :28, :29)""",
-                'args': [uuid.uuid4().hex.upper(), sarang_id] + hj_args_common,
+                                  :24, :25, :26, :27, :28, :29, :30)""",
+                'args': [uuid.uuid4().hex.upper(), sarang_id] + hj_args_common + [_ox(hj.get('high3Street'))],
             }
 
         stmts = [
@@ -1351,13 +1353,13 @@ def submit_habjaeyang_new(request, *args, **kwargs):
                      SCHOOL_MAJOR_JOB, SCHEDULE, ENVIRONMENT_1Y, APPLICATION_PURPOSE,
                      SELF_IMAGE, DESIRED_IMAGE, CHARACTER_NOTE, ALERT_NOTE, DISTANCE_BURDEN,
                      QNA, ETC,
-                     HAS_CENTER_ENV, IS_TAKING_MEDS, HAS_MENTAL_ILLNESS, ALERT_PUSH_OUT)
+                     HAS_CENTER_ENV, IS_TAKING_MEDS, HAS_MENTAL_ILLNESS, ALERT_PUSH_OUT, IS_HIGH3_STREET)
                   VALUES (:1, :2, :3, :4, :5, :6, :7,
                           CASE WHEN :8 IS NOT NULL THEN TO_TIMESTAMP(:9, 'YYYY-MM-DD"T"HH24:MI') END, :10,
                           :11, :12, :13, :14,
                           :15, :16, :17, :18,
                           :19, :20, :21, :22, :23,
-                          :24, :25, :26, :27, :28, :29)""",
+                          :24, :25, :26, :27, :28, :29, :30)""",
         'args': [
             uuid.uuid4().hex.upper(), sarang_id, guide_id, caller_id, _trunc_chars(path_val, 50), _trunc_chars(tool_val, 50), _ox(hj.get('verbalManFix')),
             mt_datetime, mt_datetime, _trunc_chars(str(hj.get('mtPlace') or '').strip() or None, 100),
@@ -1371,6 +1373,7 @@ def submit_habjaeyang_new(request, *args, **kwargs):
             _trunc(str(hj.get('qna') or '').strip() or None, 1000), _trunc_chars(str(hj.get('etc') or '').strip() or None, 1000),
             _ox(hj.get('centerEnv')), _ox(hj.get('drug')), _ox(hj.get('mental')),
             _ox(hj.get('waryPush')) if hj.get('waryPush') else None,
+            _ox(hj.get('high3Street')),
         ],
     })
 

@@ -709,6 +709,8 @@ def erp_match_list(client, body):
     # 합당한자 날짜를 앞뒤로 넉넉히 넓혀 가져온 뒤 걸러냄
     # 'meet'(2026-11-26): 만남마다 한 줄인 화면에서 그 만남일이 기간 안인 줄만 — 날짜 미정 줄은 같은 사람의 다른 만남이 기간 안이면 같이
     meet_key = {'first': 'first_at', 'last': 'last_at', 'meet': 'meets'}.get(body.get('basis'))
+    # ERP '고3 노방' 탭 — 합재양에 고3 노방 체크한 사람만(2026-11-29)
+    high3_sql = 'AND h.IS_HIGH3_STREET = 1' if body.get('high3') else ''
     q_frm, q_to = (frm - datetime.timedelta(days=_FIRST_MEET_LOOKBACK_DAYS), to + datetime.timedelta(days=30)) if meet_key else (frm, to)
     # 처음 재가한 날. 6~8월 옮겨 온 데이터는 재가 기록이 없어 예전 기준(마지막 만남 픽스 날, 없으면 합재양 작성일)으로 대신함
     hap_at = f"""COALESCE((SELECT MIN(a.CREATED_AT) FROM SARANG_ACTIVITY_LOGS a WHERE a.SARANG_ID = s.SARANG_ID AND a.EVENT_TYPE = '재가처리'),
@@ -730,6 +732,7 @@ def erp_match_list(client, body):
          WHERE s.DELETED_AT IS NULL AND h.APPROVAL_STATUS = 'approved' AND {_in_range(hap_at)}
            -- 매칭 기록이 있는 사람만(2026-11-25 시트→또치 전환 때 시트 밖 매칭 기록을 지움 — 재가하면 1차 시도가 바로 생김)
            AND EXISTS (SELECT 1 FROM SARANG_MATCH_HISTORIES mx WHERE mx.SARANG_ID = s.SARANG_ID)
+           {high3_sql}
          ORDER BY HAP_AT""", [q_frm.isoformat(), q_to.isoformat()], fetch_limit=20000)
     matches = {}
     ids = [r['sarang_id'] for r in rows]
