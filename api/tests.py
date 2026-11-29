@@ -678,15 +678,32 @@ class TeacherUrgentSendTests(SimpleTestCase):
         from api.telegram import teacher_urgent as tu
         row = {'sarang_id': 'A', 'region': '3', 'gender': '여', 'age': '20', 'mbti': 'ENFJ', 'mt_date': '2026-11-27',
                'mt_time': '16:00', 'match_location': '사당', 'revolution': '0'}
-        cfg = {'teacherUrgentChatId': '-1003763878670', 'teacherUrgentCards': {'GONE': 1}}
+        cfg = {'teacherUrgentChatId': '-1003763878670', 'teacherUrgentCards': {'GONE': 1}, 'teacherUrgentCardsChatId': '-1003763878670'}
         with patch.object(tu, 'load_team_config', return_value=cfg), patch.object(tu, 'fetch_rows', return_value=[row]), \
                 patch.object(tu, 'patch_team_config') as ptc, patch.object(tu, 'send_fresh_dashboard', return_value={'sent': True}) as sf, patch.object(tu.time, 'sleep'), \
                 patch.object(tu.tel_router_client, 'enqueue', return_value={'ok': True, 'result': {'message_id': 77}}) as enq, \
                 patch('api.telegram.habjaeyang._fetch', return_value={'x': 1}), patch('api.telegram.habjaeyang._build_text', return_value='카드'):
             tu.send_teacher_urgent(MagicMock())
         self.assertEqual(enq.call_count, 1)  # 카드 한 장
-        self.assertEqual(ptc.call_args[0][2], {'teacherUrgentCards': {'GONE': None, 'A': 77}, 'teacherUrgentCardErrors': []})  # 빠진 GONE은 null로 지움
+        self.assertEqual(ptc.call_args[0][2], {'teacherUrgentCards': {'GONE': None, 'A': 77}, 'teacherUrgentCardsChatId': '-1003763878670',
+                                               'teacherUrgentCardErrors': []})  # 빠진 GONE은 null로 지움
         self.assertIn('https://t.me/c/3763878670/77', sf.call_args[0][3])
+
+    def test_chat_change_reposts_cards(self):
+        # 급구 방을 바꾸면 이전 방 카드는 버리고 새 방에 다시 올림(2026-11-29)
+        from unittest.mock import MagicMock, patch
+        from api.telegram import teacher_urgent as tu
+        row = {'sarang_id': 'A', 'region': '3', 'gender': '여', 'age': '20', 'mbti': 'ENFJ', 'mt_date': '2026-11-27',
+               'mt_time': '16:00', 'match_location': '사당', 'revolution': '0'}
+        cfg = {'teacherUrgentChatId': '-100NEW', 'teacherUrgentCards': {'A': 1}}  # 방 기록 없는 옛 카드
+        with patch.object(tu, 'load_team_config', return_value=cfg), patch.object(tu, 'fetch_rows', return_value=[row]), \
+                patch.object(tu, 'patch_team_config') as ptc, patch.object(tu, 'send_fresh_dashboard', return_value={'sent': True}), \
+                patch.object(tu.time, 'sleep'), \
+                patch.object(tu.tel_router_client, 'enqueue', return_value={'ok': True, 'result': {'message_id': 5}}) as enq, \
+                patch('api.telegram.habjaeyang._fetch', return_value={'x': 1}), patch('api.telegram.habjaeyang._build_text', return_value='카드'):
+            tu.send_teacher_urgent(MagicMock())
+        self.assertEqual(enq.call_args[0][1]['chat_id'], '-100NEW')
+        self.assertEqual(ptc.call_args[0][2]['teacherUrgentCards'], {'A': 5})
 
     def test_refresh_edits_today_list(self):
         from unittest.mock import MagicMock, patch

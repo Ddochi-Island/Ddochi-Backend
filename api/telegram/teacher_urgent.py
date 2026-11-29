@@ -97,12 +97,20 @@ def _post_cards(client, chat_id, rows, posted):
     return errors, sent_any
 
 
-def _save_cards(client, rows, posted, errors):
+def _posted_cards(cfg, chat_id):
+    """저장된 카드(sarang_id → 메시지 id) — 급구 방을 바꿨으면 이전 방 카드라 없는 것으로 봄(2026-11-29)."""
+    if str(cfg.get('teacherUrgentCardsChatId')) != str(chat_id):
+        return {}
+    return dict(cfg.get('teacherUrgentCards') or {})
+
+
+def _save_cards(client, cfg, chat_id, rows, posted, errors):
     """지금 목록에 있는 사람만 남김 — 교사가 정해져 빠졌다가 다시 들어오면 카드를 새로 올림.
-    JSON_MERGEPATCH는 객체를 병합하므로 빠진 사람은 null로 보내야 지워짐."""
+    JSON_MERGEPATCH는 객체를 병합하므로 빠진 사람(이전 방 카드 포함)은 null로 보내야 지워짐."""
     keep = {sid: posted[sid] for sid in dict.fromkeys(r['sarang_id'] for r in rows) if sid in posted}
-    patch_team_config(client, TEAM_ID, {'teacherUrgentCards': {**{k: None for k in posted if k not in keep}, **keep},
-                                        'teacherUrgentCardErrors': errors}, 'system')
+    old = set(cfg.get('teacherUrgentCards') or {}) | set(posted)
+    patch_team_config(client, TEAM_ID, {'teacherUrgentCards': {**{k: None for k in old if k not in keep}, **keep},
+                                        'teacherUrgentCardsChatId': str(chat_id), 'teacherUrgentCardErrors': errors}, 'system')
     return keep
 
 
@@ -113,9 +121,9 @@ def send_teacher_urgent(client):
     if not chat_id:
         return {'skipped': True, 'reason': 'no_chat_id'}
     rows = fetch_rows(client)
-    posted = dict(cfg.get('teacherUrgentCards') or {})  # sarang_id → 카드 메시지 id
+    posted = _posted_cards(cfg, chat_id)  # sarang_id → 카드 메시지 id
     errors, sent_any = _post_cards(client, chat_id, rows, posted)
-    keep = _save_cards(client, rows, posted, errors)
+    keep = _save_cards(client, cfg, chat_id, rows, posted, errors)
     text = build_text(rows, {sid: _msg_link(chat_id, mid) for sid, mid in keep.items()})
     if sent_any:
         time.sleep(_CARD_GAP_S)
@@ -131,9 +139,9 @@ def refresh_teacher_urgent(client):
     if not chat_id or not msg_id or cfg.get('lastTeacherUrgentMsgDate') != timezone.localdate().isoformat():
         return {'skipped': True}
     rows = fetch_rows(client)
-    posted = dict(cfg.get('teacherUrgentCards') or {})
+    posted = _posted_cards(cfg, chat_id)
     errors, sent_any = _post_cards(client, chat_id, rows, posted)
-    cards = _save_cards(client, rows, posted, errors) if sent_any else posted
+    cards = _save_cards(client, cfg, chat_id, rows, posted, errors) if sent_any else posted
     text = build_text(rows, {sid: _msg_link(chat_id, mid) for sid, mid in cards.items()})
     return tel_router_client.enqueue('editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text,
                                                          'parse_mode': 'HTML', 'link_preview_options': {'is_disabled': True}})
