@@ -675,6 +675,8 @@ def _match_summary(matches, scheduled_at):
         'meets': meets or [{'stage': '1차', 'at': scheduled_at, 'result': '진행 예정', 'term': ''}],
         # 최초만남일은 실제로 만난 날 — 1차가 만남 결과(비합·탈락·2차만남·상담연결)로 끝났을 때만, 결과 전·취소·밀림은 비움(2026-12-01 사용자 결정)
         'first_at': first['matched_at'] if first and first['result'] in ('UNFIT', 'DROPOUT', 'SECOND_MEET', 'CONSULT_WIN') else None,
+        # 최초 만남일 예정 — 1차가 아직 결과 전이면 그 날짜, 매칭 이력이 없으면 합재양 만남 예정일(2026-12-01)
+        'first_plan_at': (first['matched_at'] if not first['result'] else None) if first else scheduled_at,
         'first_result': first_res[0], 'first_term': first_res[1],
         'later_result': later_res[0] or ('진행 예정' if later else ''), 'later_term': later_res[1],
         'consult_at': min(consult) if consult else None,
