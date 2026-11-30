@@ -831,6 +831,6 @@ class ErpFirstMeetTests(SimpleTestCase):
         from api.views.erp import _match_summary
         m = lambda a, at, res: {'match_degree': '1', 'attempt_count': str(a), 'matched_at': at, 'result': res, 'result_label': res, 'sub_reason_label': None}
         self.assertIsNone(_match_summary([m(1, '2026-11-20T15:00', 'CANCEL')], '2026-11-20T15:00')['first_at'])
-        self.assertEqual(_match_summary([m(1, '2026-11-20T15:00', 'DELAY'), m(2, '2026-11-25T15:00', None)], '2026-11-20T15:00')['first_at'], '2026-11-25T15:00')  # 결과 전 → 예정일
+        self.assertIsNone(_match_summary([m(1, '2026-11-20T15:00', 'DELAY'), m(2, '2026-11-25T15:00', None)], '2026-11-20T15:00')['first_at'])  # 결과 전 → 비움
         self.assertEqual(_match_summary([m(1, '2026-11-20T15:00', 'UNFIT')], '2026-11-20T15:00')['first_at'], '2026-11-20T15:00')
-        self.assertEqual(_match_summary([], '2026-11-30T15:00')['first_at'], '2026-11-30T15:00')
+        self.assertIsNone(_match_summary([], '2026-11-30T15:00')['first_at'])
