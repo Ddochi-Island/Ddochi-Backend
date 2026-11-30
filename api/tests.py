@@ -834,7 +834,7 @@ class ErpFirstMeetTests(SimpleTestCase):
         self.assertIsNone(_match_summary([m(1, '2026-11-20T15:00', 'DELAY'), m(2, '2026-11-25T15:00', None)], '2026-11-20T15:00')['first_at'])  # 결과 전 → 비움
         self.assertEqual(_match_summary([m(1, '2026-11-20T15:00', 'UNFIT')], '2026-11-20T15:00')['first_at'], '2026-11-20T15:00')
         self.assertIsNone(_match_summary([], '2026-11-30T15:00')['first_at'])
-        # 예정: 결과 전 1차 날짜, 이력 없으면 합재양 예정일, 끝난 1차는 비움
+        # 예정: 1차 마지막 시도 날짜(결과가 나도 남김), 이력 없으면 합재양 예정일
         self.assertEqual(_match_summary([m(1, '2026-11-20T15:00', 'DELAY'), m(2, '2026-11-25T15:00', None)], None)['first_plan_at'], '2026-11-25T15:00')
         self.assertEqual(_match_summary([], '2026-11-30T15:00')['first_plan_at'], '2026-11-30T15:00')
-        self.assertIsNone(_match_summary([m(1, '2026-11-20T15:00', 'UNFIT')], None)['first_plan_at'])
+        self.assertEqual(_match_summary([m(1, '2026-11-20T15:00', 'UNFIT')], None)['first_plan_at'], '2026-11-20T15:00')
