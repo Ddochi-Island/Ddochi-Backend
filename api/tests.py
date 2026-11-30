@@ -824,3 +824,13 @@ class HabjaeyangTextParseTests(SimpleTestCase):
             cfg['teacherUrgentManual'] = {'55': {**saved}}
             self.assertIn('뺐어', ht.handle(client, '/h', -100, 57, reply_to_id=55))
             self.assertIsNone(pt.call_args[0][2]['teacherUrgentManual']['55'])
+
+
+class ErpFirstMeetTests(SimpleTestCase):
+    def test_first_at_only_when_met(self):
+        from api.views.erp import _match_summary
+        m = lambda a, at, res: {'match_degree': '1', 'attempt_count': str(a), 'matched_at': at, 'result': res, 'result_label': res, 'sub_reason_label': None}
+        self.assertIsNone(_match_summary([m(1, '2026-11-20T15:00', 'CANCEL')], '2026-11-20T15:00')['first_at'])
+        self.assertEqual(_match_summary([m(1, '2026-11-20T15:00', 'DELAY'), m(2, '2026-11-25T15:00', None)], '2026-11-20T15:00')['first_at'], '2026-11-25T15:00')  # 결과 전 → 예정일
+        self.assertEqual(_match_summary([m(1, '2026-11-20T15:00', 'UNFIT')], '2026-11-20T15:00')['first_at'], '2026-11-20T15:00')
+        self.assertEqual(_match_summary([], '2026-11-30T15:00')['first_at'], '2026-11-30T15:00')

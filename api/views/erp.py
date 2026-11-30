@@ -673,7 +673,8 @@ def _match_summary(matches, scheduled_at):
              for res, term in [meet_res(r)]]
     return {
         'meets': meets or [{'stage': '1차', 'at': scheduled_at, 'result': '진행 예정', 'term': ''}],
-        'first_at': (first or {}).get('matched_at') or scheduled_at,
+        # 최초만남일은 실제로 만난 날 — 1차가 취소·밀림으로 끝났으면 비움, 결과 전이면 예정일(2026-12-01 사용자 결정)
+        'first_at': None if first and first['result'] in ('CANCEL', 'DELAY') else (first or {}).get('matched_at') or scheduled_at,
         'first_result': first_res[0], 'first_term': first_res[1],
         'later_result': later_res[0] or ('진행 예정' if later else ''), 'later_term': later_res[1],
         'consult_at': min(consult) if consult else None,
