@@ -838,3 +838,9 @@ class ErpFirstMeetTests(SimpleTestCase):
         self.assertEqual(_match_summary([m(1, '2026-11-20T15:00', 'DELAY'), m(2, '2026-11-25T15:00', None)], None)['first_plan_at'], '2026-11-25T15:00')
         self.assertEqual(_match_summary([], '2026-11-30T15:00')['first_plan_at'], '2026-11-30T15:00')
         self.assertEqual(_match_summary([m(1, '2026-11-20T15:00', 'UNFIT')], None)['first_plan_at'], '2026-11-20T15:00')
+
+    def test_meet_icon(self):
+        from api.views.erp import _match_summary
+        m = lambda a, at, res: {'match_degree': '1', 'attempt_count': str(a), 'matched_at': at, 'result': res, 'result_label': res, 'sub_reason_label': None}
+        meets = _match_summary([m(1, '2026-11-20T15:00', 'CANCEL'), m(2, '2026-11-25T15:00', 'UNFIT'), m(3, '2026-11-26T15:00', None)], None)['meets']
+        self.assertEqual([x['icon'] for x in meets], ['❌', '⭕️', ''])

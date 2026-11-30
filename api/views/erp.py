@@ -8,6 +8,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from api.auth.gate import require_jwt
 from api.clients.data_router import DataRouterClient
+from api.telegram.matching_dashboard import _MATCH_RESULT_ICON
 from api.views.daily_report import _json_body
 
 # 사랑이 지역 = 유입자(없으면 이관받은 사람)의 현재 소속 — 다른 화면과 같은 규칙
@@ -668,7 +669,9 @@ def _match_summary(matches, scheduled_at):
                     and int(x['attempt_count'] or 0) == 1), None)
         return _with_second_date(label(r), r, nxt)
     # 만남마다 한 줄(2026-11-26 사용자 요청 — 현황판처럼 1차·2차·밀림 다음 시도를 각각), 차수·시도 순
-    meets = [{'stage': f"{r['match_degree']}차", 'at': r['matched_at'], 'result': res, 'term': term}
+    # icon: 매칭 현황판처럼 만났으면 ⭕️, 취소·밀림이면 ❌, 결과 전이면 없음(2026-12-01)
+    meets = [{'stage': f"{r['match_degree']}차", 'at': r['matched_at'], 'result': res, 'term': term,
+              'icon': _MATCH_RESULT_ICON.get(r['result'], '')}
              for r in sorted(matches, key=lambda x: (int(x['match_degree'] or 0), int(x['attempt_count'] or 0)))
              for res, term in [meet_res(r)]]
     return {
