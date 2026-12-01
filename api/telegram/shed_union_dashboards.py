@@ -15,6 +15,7 @@ from api.telegram import tel_router_client
 from api.telegram.dashboard_send import in_broadcast_window, send_fresh_dashboard
 from api.telegram.prospect_dashboard import _approved_expired, _display_date
 from api.telegram.team_config import load_all_team_configs, load_team_config
+from api.util.business_date import appr_at_sql
 
 logger = logging.getLogger('api.telegram.shed_union_dashboards')
 
@@ -127,7 +128,7 @@ def _fetch_unified_rows(client, regions):
                    TO_CHAR(hj.CREATED_AT AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD') AS HJ_DATE,
                    (SELECT TO_CHAR(MAX(t.CREATED_AT AT TIME ZONE 'Asia/Seoul'), 'YYYY-MM-DD')
                       FROM TM_LOGS t WHERE t.SARANG_ID = s.SARANG_ID AND t.RESULT = 'MEET_FIX') AS FIX_DATE,
-                   (SELECT TO_CHAR(MAX(al.CREATED_AT AT TIME ZONE 'Asia/Seoul'), 'YYYY-MM-DD')  -- 재가는 자정 전이면 당일(2026-11-24)
+                   (SELECT TO_CHAR(MAX({appr_at_sql('al.CREATED_AT')} AT TIME ZONE 'Asia/Seoul'), 'YYYY-MM-DD')  -- 재가는 23시부터 다음날(2026-12-02)
                       FROM SARANG_ACTIVITY_LOGS al WHERE al.SARANG_ID = s.SARANG_ID AND al.EVENT_TYPE = '재가처리') AS APPR_DATE
               FROM SARANG s
               JOIN SARANG_PERSONAL_INFO spi ON spi.PERSONAL_INFO_ID = s.PERSONAL_INFO_ID
@@ -313,7 +314,7 @@ def _fetch_tm_approvals(client, regions, date_str):
                 LEFT JOIN SARANG_HAB_JAE_YANG hj ON hj.SARANG_ID = s.SARANG_ID AND hj.IS_ACTIVE = 1
                 LEFT JOIN MEMBERS cm ON cm.MEMBER_ID = hj.CALLER_MEMBER_ID
                WHERE al.EVENT_TYPE = '재가처리'
-                 AND TRUNC(al.CREATED_AT) = TO_DATE(:1, 'YYYY-MM-DD')
+                 AND TRUNC(CAST({appr_at_sql('al.CREATED_AT')} AT TIME ZONE 'Asia/Seoul' AS DATE)) = TO_DATE(:1, 'YYYY-MM-DD')  -- 23시부터 다음날
                  AND mah.REGION_CODE IN ({placeholders})
             ) WHERE RN = 1""",
         [date_str] + values,

@@ -9,6 +9,7 @@ from django.views.decorators.csrf import csrf_exempt
 from api.auth.gate import require_jwt
 from api.clients.data_router import DataRouterClient
 from api.telegram.matching_dashboard import _MATCH_RESULT_ICON
+from api.util.business_date import appr_at_sql
 from api.views.daily_report import _json_body
 
 # 사랑이 지역 = 유입자(없으면 이관받은 사람)의 현재 소속 — 다른 화면과 같은 규칙
@@ -234,7 +235,7 @@ def erp_tm_stats(client, body):
                   FROM TM_LOGS WHERE RESULT = 'MEET_FIX' GROUP BY SARANG_ID) mf ON mf.SARANG_ID = al.SARANG_ID
           JOIN MEMBERS m ON m.MEMBER_ID = mf.CALLER_MEMBER_ID
           LEFT JOIN MEMBER_AFFILIATION_HISTORIES mah ON mah.MEMBER_ID = mf.CALLER_MEMBER_ID AND mah.IS_CURRENT = 1
-         WHERE al.EVENT_TYPE = '재가처리' AND {_in_range('al.CREATED_AT')}
+         WHERE al.EVENT_TYPE = '재가처리' AND {_in_range(appr_at_sql('al.CREATED_AT'))}
          GROUP BY mf.CALLER_MEMBER_ID, m.NAME, mah.REGION_CODE, mah.DISTRICT_CODE""",
         [frm.isoformat(), to.isoformat()], fetch_limit=5000)
 
@@ -283,7 +284,7 @@ def _period_metrics(client, frm, to):
                    AND NOT EXISTS (SELECT 1 FROM TM_LOGS t WHERE t.SARANG_ID = al.SARANG_ID AND t.RESULT = 'MEET_FIX')) e
           JOIN SARANG s ON s.SARANG_ID = e.SARANG_ID AND s.DELETED_AT IS NULL {_INTRO_MAH}
          GROUP BY mah.REGION_CODE, mah.DISTRICT_CODE""", a + a), 'meetFix')
-    for event, key, at in (('합재양작성', 'hjy', 'al.CREATED_AT'), ('재가처리', 'jaega', 'al.CREATED_AT')):
+    for event, key, at in (('합재양작성', 'hjy', 'al.CREATED_AT'), ('재가처리', 'jaega', appr_at_sql('al.CREATED_AT'))):
         add(_q(client, f"""
             SELECT mah.REGION_CODE, mah.DISTRICT_CODE, COUNT(DISTINCT s.SARANG_ID) AS N
               FROM SARANG_ACTIVITY_LOGS al JOIN SARANG s ON s.SARANG_ID = al.SARANG_ID AND s.DELETED_AT IS NULL {_INTRO_MAH}
@@ -333,7 +334,7 @@ def erp_weekly(client, body):
             LEFT JOIN MEMBERS im ON im.MEMBER_ID = sid.INTRODUCER_MEMBER_ID
             LEFT JOIN SARANG_HAB_JAE_YANG h ON h.SARANG_ID = s.SARANG_ID AND h.IS_ACTIVE = 1
             LEFT JOIN MEMBERS gm ON gm.MEMBER_ID = h.GUIDE_MEMBER_ID
-           WHERE al.EVENT_TYPE = '재가처리' AND {_in_range('al.CREATED_AT')}
+           WHERE al.EVENT_TYPE = '재가처리' AND {_in_range(appr_at_sql('al.CREATED_AT'))}
         ) WHERE RN = 1 ORDER BY AT""", a, fetch_limit=2000)
     matches = _q(client, f"""
         SELECT spi.NAME, gm.NAME AS GUIDE_NAME, COALESCE(tm.NAME, h.TEACHER_NAME_OVERRIDE) AS TEACHER_NAME, h.TOOL,
@@ -698,7 +699,7 @@ def _match_summary(matches, scheduled_at):
 
 
 def _hap_date(hap_at):
-    """합당한자 날짜(YYYY-MM-DD) — 재가한 날(KST, 자정 전이면 당일 — 2026-11-24 사용자 결정)."""
+    """합당한자 날짜(YYYY-MM-DD) — 재가한 날(KST). HAP_AT이 이미 appr_at_sql로 미룬 값이라 23시 이후 재가는 다음날(2026-12-02)."""
     return (datetime.datetime.fromisoformat(hap_at.replace('Z', '+00:00')) + datetime.timedelta(hours=9)).date().isoformat()
 
 
@@ -727,7 +728,8 @@ def erp_match_list(client, body):
     high3_sql = 'AND h.IS_HIGH3_STREET = 1' if body.get('high3') else ''
     q_frm, q_to = (frm - datetime.timedelta(days=_FIRST_MEET_LOOKBACK_DAYS), to + datetime.timedelta(days=30)) if meet_key else (frm, to)
     # 처음 재가한 날. 6~8월 옮겨 온 데이터는 재가 기록이 없어 예전 기준(마지막 만남 픽스 날, 없으면 합재양 작성일)으로 대신함
-    hap_at = f"""COALESCE((SELECT MIN(a.CREATED_AT) FROM SARANG_ACTIVITY_LOGS a WHERE a.SARANG_ID = s.SARANG_ID AND a.EVENT_TYPE = '재가처리'),
+    # 재가 시각은 appr_at_sql로 1시간 미룬 값 — 23시 이후 재가가 다음날 합당한자로(2026-12-02)
+    hap_at = f"""COALESCE((SELECT {appr_at_sql('MIN(a.CREATED_AT)')} FROM SARANG_ACTIVITY_LOGS a WHERE a.SARANG_ID = s.SARANG_ID AND a.EVENT_TYPE = '재가처리'),
                       (SELECT MAX(t.CREATED_AT) FROM TM_LOGS t WHERE t.SARANG_ID = s.SARANG_ID AND t.RESULT = 'MEET_FIX'), h.CREATED_AT)"""
     rows = _q(client, f"""
         SELECT s.SARANG_ID, spi.NAME, s.STAGE, s.RECRUITMENT_TYPE, {hap_at} AS HAP_AT,

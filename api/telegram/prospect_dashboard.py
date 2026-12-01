@@ -13,13 +13,14 @@ from api.telegram import tel_router_client
 from api.telegram.dashboard_send import in_broadcast_window, send_fresh_dashboard
 from api.telegram.matching_dashboard import _ALL_REGIONS_TEAM_ID
 from api.telegram.team_config import load_team_config, patch_team_config
+from api.util.business_date import appr_at_sql
 
 logger = logging.getLogger('api.telegram.prospect_dashboard')
 
 
 def _fetch_rows(client, team_id):
     return client.query(
-        """SELECT s.SARANG_ID, spi.NAME AS PI_NAME, gm.NAME AS GUIDE_NAME,
+        f"""SELECT s.SARANG_ID, spi.NAME AS PI_NAME, gm.NAME AS GUIDE_NAME,
                   hj.APPROVAL_STATUS, hj.ROUTE, hj.TOOL, hj.TELEGRAM_MSG_ID,
                   hj.HAS_REPLIED, hj.IS_WINDOW_OPENED,
                   TO_CHAR(hj.MATCH_SCHEDULED_AT, 'YYYY-MM-DD') AS MT_DATE,
@@ -27,7 +28,7 @@ def _fetch_rows(client, team_id):
                   TO_CHAR(hj.CREATED_AT AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD') AS HJ_DATE,
                   (SELECT TO_CHAR(MAX(t.CREATED_AT AT TIME ZONE 'Asia/Seoul'), 'YYYY-MM-DD')
                      FROM TM_LOGS t WHERE t.SARANG_ID = s.SARANG_ID AND t.RESULT = 'MEET_FIX') AS FIX_DATE,
-                  (SELECT TO_CHAR(MAX(al.CREATED_AT AT TIME ZONE 'Asia/Seoul'), 'YYYY-MM-DD')  -- 재가는 자정 전이면 당일(2026-11-24)
+                  (SELECT TO_CHAR(MAX({appr_at_sql('al.CREATED_AT')} AT TIME ZONE 'Asia/Seoul'), 'YYYY-MM-DD')  -- 재가는 23시부터 다음날(2026-12-02)
                      FROM SARANG_ACTIVITY_LOGS al WHERE al.SARANG_ID = s.SARANG_ID AND al.EVENT_TYPE = '재가처리') AS APPR_DATE
              FROM SARANG s
              JOIN SARANG_PERSONAL_INFO spi ON spi.PERSONAL_INFO_ID = s.PERSONAL_INFO_ID

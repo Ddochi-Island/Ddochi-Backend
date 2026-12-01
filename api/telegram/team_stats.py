@@ -16,7 +16,7 @@ from api.telegram import tel_router_client
 from api.telegram.dashboard_send import send_fresh_dashboard
 from api.telegram.team_config import load_team_config
 from api.telegram.team_goals import load_team_goal_total
-from api.util.business_date import BUSINESS_DAY_BOUNDARY_HOUR, get_dashboard_biz_date
+from api.util.business_date import BUSINESS_DAY_BOUNDARY_HOUR, appr_at_sql, get_dashboard_biz_date
 from api.views.short_card import group_sprout_status
 
 logger = logging.getLogger('api.telegram.team_stats')
@@ -100,7 +100,7 @@ def _fetch_approvals(client, region_code, date_str):
     """오늘 재가 처리된 건 — SARANG.RECRUITMENT_TYPE으로 온/오프 구분. 사람(SARANG_ID)당
     하루 한 번만 셈(재승인 등으로 로그가 여러 번 남아도 중복 집계 안 되게)."""
     return client.query(
-        """SELECT RECRUITMENT_TYPE, DISTRICT_CODE FROM (
+        f"""SELECT RECRUITMENT_TYPE, DISTRICT_CODE FROM (
              SELECT s.RECRUITMENT_TYPE, mah.DISTRICT_CODE,
                     ROW_NUMBER() OVER (PARTITION BY s.SARANG_ID ORDER BY al.CREATED_AT DESC) AS RN
                FROM SARANG_ACTIVITY_LOGS al
@@ -109,7 +109,7 @@ def _fetch_approvals(client, region_code, date_str):
                  ON mah.MEMBER_ID = COALESCE((SELECT x.INTRODUCER_MEMBER_ID FROM SARANG_INFLOW_DETAILS x WHERE x.SARANG_ID = s.SARANG_ID), s.INFLOW_MEMBER_ID) AND mah.IS_CURRENT = 1
               WHERE al.EVENT_TYPE = '재가처리'
                 AND mah.REGION_CODE = :1
-                AND TRUNC(CAST(al.CREATED_AT AT TIME ZONE 'Asia/Seoul' AS DATE)) = TO_DATE(:2, 'YYYY-MM-DD')  -- KST 자정 기준(2026-11-24)
+                AND TRUNC(CAST({appr_at_sql('al.CREATED_AT')} AT TIME ZONE 'Asia/Seoul' AS DATE)) = TO_DATE(:2, 'YYYY-MM-DD')  -- 23시부터 다음날(2026-12-02)
            ) WHERE RN = 1""",
         [region_code, date_str],
     )

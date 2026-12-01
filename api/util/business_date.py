@@ -10,6 +10,14 @@ from django.utils import timezone
 
 BUSINESS_DAY_BOUNDARY_HOUR = 22  # KST
 
+# 재가 날 — 23시(KST)부터는 다음날 재가로 셈(2026-12-02 사용자 결정, 11/24엔 자정). 현황판·팀 통계·ERP 공통
+APPROVAL_DAY_END_HOUR = 23
+
+
+def appr_at_sql(col):
+    """재가 시각 컬럼을 (24-23)시간 미룬 식 — 이 값의 KST 날짜가 '재가 날'. 23:30 재가 → 다음날."""
+    return f"({col} + INTERVAL '{24 - APPROVAL_DAY_END_HOUR}' HOUR)"
+
 
 def get_business_date(at=None):
     at = at or timezone.localtime()
