@@ -70,11 +70,13 @@ def _q(client, sql, args, **opts):
 
 
 def _is_admin(request, client):
-    # suggestions_list와 같은 게이트 — 홈 ERP 버튼 비번(adminUnlocked) 또는 관리자급(SCOPE='global') 직책
+    # 홈 ERP 버튼 비번(adminUnlocked) 또는 관리자급(SCOPE='global') 직책 + 지역전도서기·지역부전서(2026-12-02 사용자 요청)
     return request.user.get('adminUnlocked') or client.query_one(
         """SELECT 1 AS OK FROM MEMBER_POSITION_MAPPINGS mpm
              JOIN POSITION_CODES pc ON pc.POSITION_CODE = mpm.POSITION_CODE
-            WHERE mpm.MEMBER_ID = :1 AND pc.SCOPE = 'global'""",
+            WHERE mpm.MEMBER_ID = :1
+              AND (pc.SCOPE = 'global' OR pc.POSITION_CODE IN ('region_mission_clerk', 'team_mission_clerk'))
+            FETCH FIRST 1 ROWS ONLY""",
         [request.user['sabun']],
     )
 
