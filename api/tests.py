@@ -672,6 +672,27 @@ class DeleteMatchLogTests(SimpleTestCase):
         client.tx.assert_not_called()
 
 
+class CancelApprovalTests(SimpleTestCase):
+    def test_cancel_reverts_to_pending(self):
+        from api.views.assets import _cancel_habjaeyang_approval
+        client = MagicMock()
+        client.query_one.side_effect = [{'hab_jae_yang_id': 'HJ', 'approval_status': 'approved'}, {'n': '0'}]
+        self.assertIsNone(_cancel_habjaeyang_approval(client, 'S', 'U'))
+        sqls = ' | '.join(x['sql'] for x in client.tx.call_args[0][0])
+        self.assertIn("APPROVAL_STATUS = 'pending'", sqls)
+        self.assertIn('DELETE FROM SARANG_MATCH_HISTORIES', sqls)
+        self.assertIn("EVENT_TYPE = '재가처리'", sqls)
+
+    def test_blocked_when_result_exists_or_not_approved(self):
+        from api.views.assets import _cancel_habjaeyang_approval
+        client = MagicMock()
+        client.query_one.side_effect = [{'hab_jae_yang_id': 'HJ', 'approval_status': 'approved'}, {'n': '1'}]
+        self.assertIn('결과', _cancel_habjaeyang_approval(client, 'S', 'U'))
+        client.query_one.side_effect = [{'hab_jae_yang_id': 'HJ', 'approval_status': 'pending'}]
+        self.assertIsNotNone(_cancel_habjaeyang_approval(client, 'S', 'U'))
+        client.tx.assert_not_called()
+
+
 class MatchingExtraChatTests(SimpleTestCase):
     def test_all_regions_board_also_goes_to_previous_chat(self):
         from unittest.mock import MagicMock, patch

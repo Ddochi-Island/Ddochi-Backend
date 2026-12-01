@@ -1056,6 +1056,31 @@ def _set_habjaeyang_approval(client, sarang_id, sabun, enum_val, reason=None):
     return {'habJaeYangId': hj['hab_jae_yang_id']}
 
 
+def _cancel_habjaeyang_approval(client, sarang_id, sabun):
+    """재가 취소(잘못 눌렀을 때, 2026-12-01) — 재가 전(대기)으로 되돌리고 재가 때 만든 매칭 시도도 지움.
+    매칭 결과가 하나라도 들어갔으면 막음(이미 진행된 건). 막히면 안내 문구, 되면 None."""
+    hj = client.query_one(
+        "SELECT HAB_JAE_YANG_ID, APPROVAL_STATUS FROM SARANG_HAB_JAE_YANG WHERE SARANG_ID = :1 AND IS_ACTIVE = 1", [sarang_id],
+    )
+    if not hj or hj['approval_status'] != 'approved':
+        return '재가된 합재양이 아니에요'
+    done = client.query_one(
+        "SELECT COUNT(*) AS N FROM SARANG_MATCH_HISTORIES WHERE SARANG_ID = :1 AND RESULT IS NOT NULL", [sarang_id],
+    )
+    if done and done['n'] != '0':
+        return '이미 매칭 결과가 입력된 건이라 재가 취소할 수 없어요'
+    client.tx([
+        {'sql': "UPDATE SARANG_HAB_JAE_YANG SET APPROVAL_STATUS = 'pending', REJECT_REASON = NULL WHERE HAB_JAE_YANG_ID = :1",
+         'args': [hj['hab_jae_yang_id']]},
+        {'sql': "DELETE FROM SARANG_MATCH_HISTORIES WHERE SARANG_ID = :1 AND RESULT IS NULL", 'args': [sarang_id]},
+        {'sql': "UPDATE SARANG SET STAGE = '합재양' WHERE SARANG_ID = :1 AND STAGE = '재가'", 'args': [sarang_id]},
+        # 재가 집계(일일보고·현황판·ERP)가 이 로그로 세므로 남기면 재가로 계속 잡힘
+        {'sql': "DELETE FROM SARANG_ACTIVITY_LOGS WHERE SARANG_ID = :1 AND EVENT_TYPE = '재가처리'", 'args': [sarang_id]},
+    ])
+    logging.getLogger('api.views.assets').info('[approval] 재가 취소 sarang=%s by=%s', sarang_id, sabun)
+    return None
+
+
 @csrf_exempt
 @require_jwt
 def update_approval(request, *args, **kwargs):
@@ -1067,13 +1092,19 @@ def update_approval(request, *args, **kwargs):
     sarang_id = str(body.get('rowIndex') or '').strip()
     status_ko = str(body.get('status') or '').strip()
     reason = str(body.get('reason') or '').strip()[:500]
-    status_map = {'재가': 'approved', '반려': 'rejected'}
+    status_map = {'재가': 'approved', '반려': 'rejected', '재가취소': 'pending'}
     enum_val = status_map.get(status_ko)
     if not sarang_id or not enum_val:
         return JsonResponse({'success': False, 'message': 'rowIndex, status 필요'}, status=400)
 
     sabun = request.user['sabun']
     client = DataRouterClient()
+    if enum_val == 'pending':
+        msg = _cancel_habjaeyang_approval(client, sarang_id, sabun)
+        if msg:
+            return JsonResponse({'success': False, 'message': msg}, status=400)
+        refresh_telegram_after_approval(client, sarang_id, True)  # 매칭 현황판 등에서도 빠져야 해서 재가 때처럼 전부 갱신
+        return JsonResponse({'success': True, 'message': '재가 취소 완료! 다시 재가할 수 있어요'})
     result = _set_habjaeyang_approval(client, sarang_id, sabun, enum_val, reason)
     if result is None:
         return JsonResponse({'success': False, 'message': '활성 합재양이 없어요'}, status=404)
