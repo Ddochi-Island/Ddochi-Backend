@@ -740,6 +740,15 @@ class TeacherRequiredTests(SimpleTestCase):
         self.assertIn('교사를 먼저', edit.call_args[0][2])
 
 
+class ErpAccessTests(SimpleTestCase):
+    def test_access_follows_admin_gate(self):
+        for admin, code in ((True, 200), (None, 403)):
+            with patch('api.auth.gate.auth_jwt.verify', return_value={'sabun': 'S1'}), \
+                    patch('api.views.erp.DataRouterClient'), patch('api.views.erp._is_admin', return_value=admin):
+                r = self.client.post('/api/erp/access', data='{}', content_type='application/json', HTTP_AUTHORIZATION='Bearer x')
+            self.assertEqual(r.status_code, code)
+
+
 class MatchingExtraChatTests(SimpleTestCase):
     def test_all_regions_board_also_goes_to_previous_chat(self):
         from unittest.mock import MagicMock, patch

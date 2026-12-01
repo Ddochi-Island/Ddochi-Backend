@@ -113,6 +113,12 @@ def _dates(body):
 # ── 섭외이력 조회 ──────────────────────────────────────────────
 
 @_admin_view
+def erp_access(client, body):
+    """ERP 들어갈 수 있는지만 — 관리자급 직책이면 비번 없이 바로(2026-12-02, 전서 요청)."""
+    return {}
+
+
+@_admin_view
 def erp_search(client, body):
     q = str(body.get('q') or '').strip()
     if not q:

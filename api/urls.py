@@ -256,6 +256,7 @@ api_urlpatterns = [
     path('referral/resolve', referral.resolve, name='referral_resolve'),
     path('suggestions/submit', suggestions.suggestions_submit, name='suggestions_submit'),
     path('suggestions/list', suggestions.suggestions_list, name='suggestions_list'),
+    path('erp/access', erp.erp_access, name='erp_access'),
     path('erp/search', erp.erp_search, name='erp_search'),
     path('erp/sarang-detail', erp.erp_sarang_detail, name='erp_sarang_detail'),
     path('erp/tm-stats', erp.erp_tm_stats, name='erp_tm_stats'),
