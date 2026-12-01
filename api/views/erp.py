@@ -70,14 +70,19 @@ def _q(client, sql, args, **opts):
     return client.query(_numbered(sql), args, **opts)
 
 
+# ERP를 비번 없이 쓰는 직책(2026-12-02 사용자 결정) — 관리자·수지역장, 지역전도서기·지역부전서,
+# 수부전도서기(이어진)·전도교관(손건하). 청년회 직책은 뺌(비번 입력하면 들어감)
+_ERP_POSITIONS = ('admin', 'executive', 'region_mission_clerk', 'team_mission_clerk',
+                  'disp_sub_region_mission_clerk', 'region_lead')
+
+
 def _is_admin(request, client):
-    # 홈 ERP 버튼 비번(adminUnlocked) 또는 관리자급(SCOPE='global') 직책 + 지역전도서기·지역부전서(2026-12-02 사용자 요청)
+    # 홈 ERP 버튼 비번(adminUnlocked) 또는 _ERP_POSITIONS 직책(비번 없이 바로)
+    marks = ', '.join(f"'{c}'" for c in _ERP_POSITIONS)
     return request.user.get('adminUnlocked') or client.query_one(
-        """SELECT 1 AS OK FROM MEMBER_POSITION_MAPPINGS mpm
-             JOIN POSITION_CODES pc ON pc.POSITION_CODE = mpm.POSITION_CODE
-            WHERE mpm.MEMBER_ID = :1
-              AND (pc.SCOPE = 'global' OR pc.POSITION_CODE IN ('region_mission_clerk', 'team_mission_clerk'))
-            FETCH FIRST 1 ROWS ONLY""",
+        f"""SELECT 1 AS OK FROM MEMBER_POSITION_MAPPINGS mpm
+             WHERE mpm.MEMBER_ID = :1 AND mpm.POSITION_CODE IN ({marks})
+             FETCH FIRST 1 ROWS ONLY""",
         [request.user['sabun']],
     )
 
