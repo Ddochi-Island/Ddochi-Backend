@@ -268,7 +268,8 @@ def refresh_matching_dashboard(client, team_id, allow_create=True):
 def send_fresh_matching_dashboard(client, team_id):
     """정각 크론 전용 — 매번 새 메시지로 발송. 같은 날 안에서는 직전 메시지를
     삭제하지만, 날짜가 바뀐 뒤 첫 발송이면 전날 마지막 메시지는 하루치 기록으로
-    남겨두고 지우지 않음(dashboard_send.send_fresh_dashboard)."""
+    남겨두고 지우지 않음(dashboard_send.send_fresh_dashboard).
+    수지역 판은 이전 것을 지우지 않고 새 판을 고정(이전 고정은 풂, 2026-12-02 사용자 결정)."""
     cfg = load_team_config(client, team_id)
     chat_id = cfg.get('matchingChatId')
     if not chat_id:
@@ -277,14 +278,18 @@ def send_fresh_matching_dashboard(client, team_id):
     rows = _fetch_rows(client, team_id)
     text = _build_text(team_id, rows)
 
+    keep = team_id == _ALL_REGIONS_TEAM_ID  # 수지역 판 — 안 지우고 최신 판 고정
     result = send_fresh_dashboard(
         client, team_id, chat_id, text, _dashboard_reply_markup(), cfg,
-        'lastMatchingMsgId', 'lastMatchingMsgDate', 'matching_dashboard',
+        'lastMatchingMsgId', 'lastMatchingMsgDate', 'matching_dashboard', delete_previous=not keep,
     )
+    if keep and result.get('newMessageId'):
+        _repin(chat_id, cfg.get('lastMatchingMsgId'), result['newMessageId'])
     for extra in _extra_chats(team_id, chat_id):
         res = send_fresh_dashboard(client, team_id, extra, text, _dashboard_reply_markup(), cfg,
-                                   f'lastMatchingMsgId_{extra}', f'lastMatchingMsgDate_{extra}', 'matching_dashboard')
-        if extra in _PIN_CHAT_IDS and res.get('newMessageId'):
+                                   f'lastMatchingMsgId_{extra}', f'lastMatchingMsgDate_{extra}', 'matching_dashboard',
+                                   delete_previous=not keep)
+        if (keep or extra in _PIN_CHAT_IDS) and res.get('newMessageId'):
             _repin(extra, cfg.get(f'lastMatchingMsgId_{extra}'), res['newMessageId'])
     return result
 

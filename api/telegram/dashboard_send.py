@@ -24,7 +24,7 @@ def in_broadcast_window(start_hour=6, end_hour=23):
 
 
 def send_fresh_dashboard(client, region_code, chat_id, text, reply_markup, cfg, msg_id_field, msg_date_field, log_tag,
-                         rich_blocks=None, no_link_preview=False):
+                         rich_blocks=None, no_link_preview=False, delete_previous=True):
     """cfg는 호출부가 이미 조회해둔 team config — chat_id/이전 메시지 정보 재사용.
     rich_blocks를 주면 text 대신 sendRichMessage(Bot API 10.1 블록 — 표/접이식/제목)로 보냄. 리치 메시지에
     인라인 버튼이 거부되면 버튼 없이 한 번 더 시도."""
@@ -59,8 +59,8 @@ def send_fresh_dashboard(client, region_code, chat_id, text, reply_markup, cfg, 
     previous_msg_date = cfg.get(msg_date_field)
     patch_team_config(client, region_code, {msg_id_field: new_msg_id, msg_date_field: today}, 'system')
 
-    if not previous_msg_id or str(previous_msg_id) == str(new_msg_id):
-        return {'sent': True, 'newMessageId': new_msg_id, 'deletedPrevious': False}
+    if not previous_msg_id or str(previous_msg_id) == str(new_msg_id) or not delete_previous:
+        return {'sent': True, 'newMessageId': new_msg_id, 'deletedPrevious': False, 'previousMessageId': previous_msg_id}
 
     if previous_msg_date != today:
         # 전날 마지막 메시지 — 삭제하지 않고 하루치 기록으로 남겨둠.

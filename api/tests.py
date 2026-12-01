@@ -765,13 +765,27 @@ class MatchingExtraChatTests(SimpleTestCase):
     def test_previous_chat_repins_new_board(self):
         from unittest.mock import MagicMock, patch
         from api.telegram import matching_dashboard as md
-        cfg = {'matchingChatId': '-100NEW', 'lastMatchingMsgId_-1002663285433': 10}
+        # 수지역 판은 이전 판을 안 지우고(delete_previous=False) 두 방 모두 이전 고정 풀고 새 판 고정(2026-12-02)
+        cfg = {'matchingChatId': '-100NEW', 'lastMatchingMsgId': 5, 'lastMatchingMsgId_-1002663285433': 10}
         with patch.object(md, 'load_team_config', return_value=cfg), patch.object(md, '_fetch_rows', return_value=[]), \
-                patch.object(md, 'send_fresh_dashboard', return_value={'sent': True, 'newMessageId': 11}), \
+                patch.object(md, 'send_fresh_dashboard', return_value={'sent': True, 'newMessageId': 11}) as sf, \
                 patch.object(md.tel_router_client, 'enqueue') as enq:
             md.send_fresh_matching_dashboard(MagicMock(), '수지역')
+        self.assertEqual([c.kwargs['delete_previous'] for c in sf.call_args_list], [False, False])
         self.assertEqual([(c.args[0], c.args[1]['chat_id'], c.args[1]['message_id']) for c in enq.call_args_list],
-                         [('unpinChatMessage', '-1002663285433', 10), ('pinChatMessage', '-1002663285433', 11)])
+                         [('unpinChatMessage', '-100NEW', 5), ('pinChatMessage', '-100NEW', 11),
+                          ('unpinChatMessage', '-1002663285433', 10), ('pinChatMessage', '-1002663285433', 11)])
+
+    def test_region_board_still_deletes_previous(self):
+        from unittest.mock import MagicMock, patch
+        from api.telegram import matching_dashboard as md
+        with patch.object(md, 'load_team_config', return_value={'matchingChatId': '-1003'}), \
+                patch.object(md, '_fetch_rows', return_value=[]), \
+                patch.object(md, 'send_fresh_dashboard', return_value={'sent': True, 'newMessageId': 11}) as sf, \
+                patch.object(md.tel_router_client, 'enqueue') as enq:
+            md.send_fresh_matching_dashboard(MagicMock(), '3')
+        self.assertTrue(sf.call_args.kwargs['delete_previous'])
+        enq.assert_not_called()
 
 
 class TeacherUrgentSendTests(SimpleTestCase):
