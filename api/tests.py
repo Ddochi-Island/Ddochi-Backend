@@ -647,6 +647,31 @@ class ReopenLastResultTests(SimpleTestCase):
         self.assertIsNone(reopen_last_result(client, 'S'))
 
 
+class DeleteMatchLogTests(SimpleTestCase):
+    def _post(self, row):
+        client = MagicMock()
+        client.query_one.return_value = row
+        with patch('api.auth.gate.auth_jwt.verify', return_value={'sabun': 'S1'}), \
+                patch('api.views.assets.DataRouterClient', return_value=client):
+            r = self.client.post('/api/delete-log', data=json.dumps({'rowIndex': 'S', 'id': 'M1', 'source': 'match'}),
+                                 content_type='application/json', HTTP_AUTHORIZATION='Bearer x')
+        return r, client
+
+    def test_deletes_followup_attempt(self):
+        # 밀림 결과를 지우면 그때 생긴 다음 시도도 지워야 열린 시도가 2개로 안 남음(홍성준 건)
+        r, client = self._post({'match_id': 'M1', 'd': '1', 'n': '1', 'later': '0'})
+        self.assertTrue(r.json()['success'])
+        stmts = client.tx.call_args[0][0]
+        self.assertIn('DELETE', stmts[0]['sql'])
+        self.assertEqual(stmts[0]['args'], ['S', 1, 1, 1])
+        self.assertEqual(stmts[1]['args'], ['M1'])
+
+    def test_refuses_when_later_result_exists(self):
+        r, client = self._post({'match_id': 'M1', 'd': '1', 'n': '1', 'later': '1'})
+        self.assertEqual(r.status_code, 409)
+        client.tx.assert_not_called()
+
+
 class MatchingExtraChatTests(SimpleTestCase):
     def test_all_regions_board_also_goes_to_previous_chat(self):
         from unittest.mock import MagicMock, patch

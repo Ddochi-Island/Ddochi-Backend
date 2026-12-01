@@ -807,12 +807,19 @@ def delete_log(request, *args, **kwargs):
     elif source == 'match':
         # 매칭결과 로그는 SARANG_MATCH_HISTORIES 행 자체(만남 일정) 삭제가 아니라
         # 입력된 결과만 되돌림 — 그 행은 날짜/장소/교사 정보도 같이 들고 있음.
-        affected = client.exec(
-            "UPDATE SARANG_MATCH_HISTORIES SET RESULT = NULL, SUB_REASON = NULL, STATUS = 'SCHEDULED' WHERE MATCH_ID = :1 AND SARANG_ID = :2",
+        # 그 결과로 생긴 다음 시도(결과 전)도 같이 지움 — 안 지우면 열린 시도가 2개가 됨(홍성준 건, 2026-12-01).
+        row = client.query_one(
+            """SELECT MATCH_ID, MATCH_DEGREE D, ATTEMPT_COUNT N,
+                      (SELECT COUNT(*) FROM SARANG_MATCH_HISTORIES x WHERE x.SARANG_ID = smh.SARANG_ID AND x.RESULT IS NOT NULL
+                          AND (x.MATCH_DEGREE > smh.MATCH_DEGREE OR (x.MATCH_DEGREE = smh.MATCH_DEGREE AND x.ATTEMPT_COUNT > smh.ATTEMPT_COUNT))) AS LATER
+                 FROM SARANG_MATCH_HISTORIES smh WHERE MATCH_ID = :1 AND SARANG_ID = :2 AND RESULT IS NOT NULL""",
             [log_id, sarang_id],
         )
-        if not affected:
+        if not row:
             return JsonResponse({'success': False, 'message': '로그를 찾을 수 없어요'}, status=404)
+        if row['later'] != '0':
+            return JsonResponse({'success': False, 'message': '뒤에 입력된 결과가 있어요. 가장 최근 결과부터 지워주세요'}, status=409)
+        _reopen_match(client, sarang_id, row)
     else:
         affected = client.exec(
             "DELETE FROM SARANG_ACTIVITY_LOGS WHERE ACTIVITY_ID = :1 AND SARANG_ID = :2", [log_id, sarang_id]
@@ -1144,6 +1151,18 @@ def record_match_result(client, sarang_id, result_val, sub_reason):
     return True
 
 
+def _reopen_match(client, sarang_id, row):
+    """결과가 들어간 시도(row: match_id·d·n)를 결과 전으로 되돌리고, 그 결과로 생긴 다음 시도(결과 전)는 지움
+    — 밀림이면 같은 차수 다음 시도, 2차만남이면 다음 차수. /r 결과 수정과 웹 로그 삭제가 공유."""
+    d, n = int(row['d']), int(row['n'])
+    client.tx([
+        {'sql': """DELETE FROM SARANG_MATCH_HISTORIES WHERE SARANG_ID = :1 AND RESULT IS NULL
+                      AND (MATCH_DEGREE > :2 OR (MATCH_DEGREE = :3 AND ATTEMPT_COUNT > :4))""", 'args': [sarang_id, d, d, n]},
+        {'sql': "UPDATE SARANG_MATCH_HISTORIES SET RESULT = NULL, SUB_REASON = NULL, STATUS = 'SCHEDULED' WHERE MATCH_ID = :1",
+         'args': [row['match_id']]},
+    ])
+
+
 def reopen_last_result(client, sarang_id):
     """가장 최근에 입력된 결과를 되돌림(텔레그램 /r 결과 수정, 2026-11-27) — 그 결과로 생긴 다음 시도(밀림·2차만남, 아직 결과 전)는 지우고
     그 시도를 결과 전으로. 되돌린 결과 라벨, 결과가 없으면 None. 단계(매칭·상따)는 되돌리지 않음."""
@@ -1158,14 +1177,7 @@ def reopen_last_result(client, sarang_id):
     )
     if not last:
         return None
-    d, n = int(last['d']), int(last['n'])
-    client.tx([
-        # 이 결과 뒤에 생긴 시도(결과 전) — 밀림이면 같은 차수 다음 시도, 2차만남이면 다음 차수
-        {'sql': """DELETE FROM SARANG_MATCH_HISTORIES WHERE SARANG_ID = :1 AND RESULT IS NULL
-                      AND (MATCH_DEGREE > :2 OR (MATCH_DEGREE = :3 AND ATTEMPT_COUNT > :4))""", 'args': [sarang_id, d, d, n]},
-        {'sql': "UPDATE SARANG_MATCH_HISTORIES SET RESULT = NULL, SUB_REASON = NULL, STATUS = 'SCHEDULED' WHERE MATCH_ID = :1",
-         'args': [last['match_id']]},
-    ])
+    _reopen_match(client, sarang_id, last)
     try:
         refresh_matching_dashboard_for_sarang(client, sarang_id)
     except Exception:
