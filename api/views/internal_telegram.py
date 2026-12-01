@@ -15,9 +15,9 @@ from api.telegram import habjaeyang_text, match_result_input
 from api.telegram.name_lookup import find_open_matches
 from api.telegram.shed_union_dashboards import refresh_shed_tm, refresh_shed_unified, shed_groups_for_sarang
 from api.telegram.team_stats import refresh_team_stats_for_sarang
-from api.views.assets import _member_id_by_name, _set_habjaeyang_approval, _toggle_hj_field
+from api.views.assets import _cancel_habjaeyang_approval, _member_id_by_name, _set_habjaeyang_approval, _toggle_hj_field
 
-HJ_SHORT = {'r': 'reply', 'w': 'window', 'a': 'approve', 'n': 'noop'}
+HJ_SHORT = {'r': 'reply', 'w': 'window', 'a': 'approve', 'n': 'noop', 'u': 'unapprove'}
 
 
 def _json_body(request):
@@ -38,6 +38,26 @@ def _resolve_actor(client, telegram_id, sarang_id):
             return row['member_id']
     row = client.query_one("SELECT INFLOW_MEMBER_ID FROM SARANG WHERE SARANG_ID = :1", [sarang_id])
     return row['inflow_member_id'] if row else None
+
+
+def _refresh_after_approval(client, sarang_id, chat_id, message_id):
+    """재가/재가 취소 뒤 — 카드 버튼 + 매칭 현황판·팀 통계·shed 현황판. 실패해도 다음 것은 계속."""
+    log = logging.getLogger('api.views.internal_telegram')
+    refresh_hj_markup(client, sarang_id, chat_id, message_id)
+    try:
+        refresh_matching_dashboard_for_sarang(client, sarang_id)
+    except Exception:
+        log.warning('[handle_hj:approval] matching dashboard refresh failed', exc_info=True)
+    try:
+        refresh_team_stats_for_sarang(client, sarang_id)
+    except Exception:
+        log.warning('[handle_hj:approval] team stats refresh failed', exc_info=True)
+    for group in shed_groups_for_sarang(client, sarang_id):
+        try:
+            refresh_shed_unified(client, group)
+            refresh_shed_tm(client, group)
+        except Exception:
+            log.warning('[handle_hj:approval] shed dashboard refresh failed', exc_info=True)
 
 
 def _handle_hj(client, args, chat_id, message_id, telegram_id):
@@ -107,28 +127,18 @@ def _handle_hj(client, args, chat_id, message_id, telegram_id):
             return {'toast': '⚠️ 합재양 없음'}
         if result.get('blocked'):
             return {'toast': '⚠️ 답장/창개설 먼저 해줘'}
-        refresh_hj_markup(client, sarang_id, chat_id, message_id)
-        try:
-            refresh_matching_dashboard_for_sarang(client, sarang_id)
-        except Exception:
-            logging.getLogger('api.views.internal_telegram').warning(
-                '[handle_hj:approve] matching dashboard refresh failed', exc_info=True,
-            )
-        try:
-            refresh_team_stats_for_sarang(client, sarang_id)
-        except Exception:
-            logging.getLogger('api.views.internal_telegram').warning(
-                '[handle_hj:approve] team stats refresh failed', exc_info=True,
-            )
-        for group in shed_groups_for_sarang(client, sarang_id):
-            try:
-                refresh_shed_unified(client, group)
-                refresh_shed_tm(client, group)
-            except Exception:
-                logging.getLogger('api.views.internal_telegram').warning(
-                    '[handle_hj:approve] shed dashboard refresh failed', exc_info=True,
-                )
+        _refresh_after_approval(client, sarang_id, chat_id, message_id)
         return {'toast': '🎉 재가 완료!'}
+
+    if action == 'unapprove':  # 잘못 누른 재가 되돌리기(2026-12-01) — 결과 전 건만
+        actor = _resolve_actor(client, telegram_id, sarang_id)
+        if not actor:
+            return {'toast': '⚠️ 처리 실패'}
+        msg = _cancel_habjaeyang_approval(client, sarang_id, actor)
+        if msg:
+            return {'toast': f'⚠️ {msg}'}
+        _refresh_after_approval(client, sarang_id, chat_id, message_id)
+        return {'toast': '↩️ 재가 취소 완료! 다시 재가할 수 있어'}
 
     return {'toast': '⚠️ 알 수 없는 동작'}
 

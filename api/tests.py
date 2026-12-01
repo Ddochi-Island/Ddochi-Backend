@@ -693,6 +693,26 @@ class CancelApprovalTests(SimpleTestCase):
         client.tx.assert_not_called()
 
 
+class HjCardUnapproveTests(SimpleTestCase):
+    def test_approved_card_has_cancel_button(self):
+        from api.telegram.habjaeyang import build_hj_keyboard
+        rows = build_hj_keyboard('S', None, None, True, True, 'approved')['inline_keyboard']
+        self.assertEqual([b['text'] for b in rows[1]], ['🎉 재가 완료', '↩️ 재가 취소'])
+        self.assertEqual(rows[1][1]['callback_data'], 'hj|S|u')
+
+    def test_unapprove_callback(self):
+        from api.views import internal_telegram as it
+        with patch.object(it, '_resolve_actor', return_value='U'), \
+                patch.object(it, '_cancel_habjaeyang_approval', return_value=None) as cancel, \
+                patch.object(it, '_refresh_after_approval') as refresh:
+            self.assertIn('재가 취소 완료', it._handle_hj(MagicMock(), 'S.u', 1, 2, 3)['toast'])
+        cancel.assert_called_once()
+        refresh.assert_called_once()
+        with patch.object(it, '_resolve_actor', return_value='U'), \
+                patch.object(it, '_cancel_habjaeyang_approval', return_value='이미 매칭 결과가 입력된 건이라 재가 취소할 수 없어요'):
+            self.assertIn('⚠️', it._handle_hj(MagicMock(), 'S.u', 1, 2, 3)['toast'])
+
+
 class MatchingExtraChatTests(SimpleTestCase):
     def test_all_regions_board_also_goes_to_previous_chat(self):
         from unittest.mock import MagicMock, patch
