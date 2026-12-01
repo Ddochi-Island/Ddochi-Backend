@@ -1246,16 +1246,26 @@ def reopen_last_result(client, sarang_id):
 def record_postpone(client, sarang_id, log_type, new_date, sabun, reason='', sub_reason=None):
     """밀림처리/2차만남 — 열린 시도를 마무리하고 다음 시도 행 추가(new_date 'YYYY-MM-DD HH:MM' 또는 미정/빈값).
     웹(postpone_meeting)과 텔레그램(/r_)이 공유. 열린 시도가 없으면 False.
+    밀림인데 같은 날 시간만 바뀐 거면 밀림으로 안 남기고 그 시도의 시간만 고치고 'time' 반환(2026-12-02 사용자 결정).
     sub_reason은 밀림 사유(DELAY_REASONS 값) 또는 2차만남 단기/장기(SECOND_TERMS 값)."""
     result_code = 'DELAY' if log_type == '밀림처리' else 'SECOND_MEET'
     cur = client.query_one(
-        """SELECT MATCH_ID, MATCH_DEGREE, ATTEMPT_COUNT, TEACHER_MEMBER_ID, MATCH_LOCATION
+        """SELECT MATCH_ID, MATCH_DEGREE, ATTEMPT_COUNT, TEACHER_MEMBER_ID, MATCH_LOCATION, TO_CHAR(MATCHED_AT, 'YYYY-MM-DD') AS MT_DAY
              FROM SARANG_MATCH_HISTORIES WHERE SARANG_ID = :1 AND RESULT IS NULL
             ORDER BY MATCH_DEGREE DESC, ATTEMPT_COUNT DESC FETCH FIRST 1 ROWS ONLY""",
         [sarang_id],
     )
     if not cur:
         return False
+    dt = (new_date or '').replace('T', ' ')[:16]
+    if log_type == '밀림처리' and cur.get('mt_day') and dt[:10] == cur['mt_day'] and len(dt) == 16:
+        client.exec("UPDATE SARANG_MATCH_HISTORIES SET MATCHED_AT = TO_TIMESTAMP(:1, 'YYYY-MM-DD HH24:MI') WHERE MATCH_ID = :2",
+                    [dt, cur['match_id']])
+        try:
+            refresh_matching_dashboard_for_sarang(client, sarang_id)
+        except Exception:
+            logging.getLogger('api.views.assets').warning('[postpone_meeting] matching dashboard refresh failed', exc_info=True)
+        return 'time'
     _require_teacher(client, sarang_id, result_code)
 
     if log_type == '밀림처리':
@@ -1327,6 +1337,8 @@ def postpone_meeting(request, *args, **kwargs):
         return JsonResponse({'success': False, 'message': str(e)}, status=400)
     if not ok:
         return JsonResponse({'success': False, 'message': '진행 중인 매칭 일정이 없어요'}, status=404)
+    if ok == 'time':
+        return JsonResponse({'success': True, 'message': '같은 날이라 밀림이 아니라 시간만 수정했어!'})
 
     return JsonResponse({'success': True, 'message': f'{log_type} 처리 완료!'})
 

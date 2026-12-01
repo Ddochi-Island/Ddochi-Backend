@@ -749,6 +749,29 @@ class ErpAccessTests(SimpleTestCase):
             self.assertEqual(r.status_code, code)
 
 
+class SameDayPostponeTests(SimpleTestCase):
+    CUR = {'match_id': 'M1', 'match_degree': '1', 'attempt_count': '1', 'teacher_member_id': None,
+           'match_location': '사당', 'mt_day': '2026-12-02'}
+
+    def test_same_day_delay_only_changes_time(self):
+        from api.views.assets import record_postpone
+        client = MagicMock()
+        client.query_one.return_value = self.CUR
+        with patch('api.views.assets.refresh_matching_dashboard_for_sarang'):
+            self.assertEqual(record_postpone(client, 'S', '밀림처리', '2026-12-02 20:00', 'U'), 'time')
+        client.exec.assert_called_once()
+        self.assertEqual(client.exec.call_args[0][1], ['2026-12-02 20:00', 'M1'])
+        client.tx.assert_not_called()
+
+    def test_other_day_delay_still_postpones(self):
+        from api.views.assets import record_postpone
+        client = MagicMock()
+        client.query_one.return_value = self.CUR
+        with patch('api.views.assets.refresh_matching_dashboard_for_sarang'):
+            self.assertIs(record_postpone(client, 'S', '밀림처리', '2026-12-03 20:00', 'U'), True)
+        self.assertIn('DELAY', client.tx.call_args[0][0][0]['args'])
+
+
 class MatchingExtraChatTests(SimpleTestCase):
     def test_all_regions_board_also_goes_to_previous_chat(self):
         from unittest.mock import MagicMock, patch

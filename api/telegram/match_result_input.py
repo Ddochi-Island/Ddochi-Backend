@@ -272,11 +272,13 @@ def handle_date_reply(client, short, kind, text, chat_id, reply_to, prompt_messa
     label = _RESULT_BY_CODE[base][0] + (f'({reason[0]})' if reason else '')
     from api.views.assets import TeacherRequired
     try:
-        record_postpone(client, row['sarang_id'], POSTPONE[base], when, actor_resolver(client, row['sarang_id']),
-                        sub_reason=reason[1] if reason else None)
+        ok = record_postpone(client, row['sarang_id'], POSTPONE[base], when, actor_resolver(client, row['sarang_id']),
+                             sub_reason=reason[1] if reason else None)
     except TeacherRequired:
         _send(chat_id, _NEED_TEACHER, reply_to=reply_to)
         return
+    if ok == 'time':  # 같은 날 시간만 바뀐 밀림 — 시간 수정으로
+        label = '같은 날이라 시간 수정'
     done = f"✅ {_head(row)}\n→ {label} ({when[5:].replace('-', '/')}) 입력 완료"
     if prompt_message_id:
         _edit(chat_id, prompt_message_id, done)
