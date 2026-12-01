@@ -134,6 +134,22 @@ def start(client, short, chat_id, reply_to=None):
 
 
 def handle_callback(client, args, chat_id, message_id, actor_resolver):
+    """버튼 탭 — 만남(⭕️) 결과인데 교사가 없으면 저장 안 하고 교사 먼저 입력하라고(결과 버튼은 그대로 다시)."""
+    from api.views.assets import TeacherRequired
+
+    try:
+        return _handle_callback(client, args, chat_id, message_id, actor_resolver)
+    except TeacherRequired:
+        short = str(args or '').partition('.')[0]
+        row = _find_open(client, short)
+        _edit(chat_id, message_id, (_head(row) + '\n' if row else '') + _NEED_TEACHER, _result_keyboard(chat_id, short))
+        return {'toast': '교사 먼저 입력해줘'}
+
+
+_NEED_TEACHER = '⚠️ 교사가 아직 입력 안 됐어. 교사를 먼저 입력하고 결과를 골라줘\n예) <code>/t 섭외자이름 교사이름</code>'
+
+
+def _handle_callback(client, args, chat_id, message_id, actor_resolver):
     """버튼 탭. args = '<short>.<code>' — code: 상담연결 W, 2차 단기/장기 S1/S2, 밀림 D1/D2, 끝(E1~E8), 미정(S10/S20/D10/D20), 뒤로(b).
     옛 버튼(C/U/X·C1/U2…·D·S·S0)도 그대로 받음."""
     from api.views.assets import MET_ASK, met_result, record_match_result, record_postpone, reopen_last_result  # 순환 import 회피
@@ -254,8 +270,13 @@ def handle_date_reply(client, short, kind, text, chat_id, reply_to, prompt_messa
         return
     base, reason = parse_kind(kind)
     label = _RESULT_BY_CODE[base][0] + (f'({reason[0]})' if reason else '')
-    record_postpone(client, row['sarang_id'], POSTPONE[base], when, actor_resolver(client, row['sarang_id']),
-                    sub_reason=reason[1] if reason else None)
+    from api.views.assets import TeacherRequired
+    try:
+        record_postpone(client, row['sarang_id'], POSTPONE[base], when, actor_resolver(client, row['sarang_id']),
+                        sub_reason=reason[1] if reason else None)
+    except TeacherRequired:
+        _send(chat_id, _NEED_TEACHER, reply_to=reply_to)
+        return
     done = f"✅ {_head(row)}\n→ {label} ({when[5:].replace('-', '/')}) 입력 완료"
     if prompt_message_id:
         _edit(chat_id, prompt_message_id, done)

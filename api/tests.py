@@ -713,6 +713,33 @@ class HjCardUnapproveTests(SimpleTestCase):
             self.assertIn('⚠️', it._handle_hj(MagicMock(), 'S.u', 1, 2, 3)['toast'])
 
 
+class TeacherRequiredTests(SimpleTestCase):
+    def test_met_result_blocked_without_teacher(self):
+        from api.views.assets import TeacherRequired, record_match_result
+        client = MagicMock()
+        client.query_one.side_effect = [{'match_id': 'M1'}, {'ok': '0'}]
+        with self.assertRaises(TeacherRequired):
+            record_match_result(client, 'S', 'DROPOUT', 'LACK_OF_THIRST')
+        client.tx.assert_not_called()
+
+    def test_not_met_result_needs_no_teacher(self):
+        from api.views.assets import record_match_result
+        client = MagicMock()
+        client.query_one.side_effect = [{'match_id': 'M1'}]
+        with patch('api.views.assets.refresh_matching_dashboard_for_sarang'):
+            self.assertTrue(record_match_result(client, 'S', 'CANCEL', 'CONTACT_LOST'))
+        client.tx.assert_called_once()
+
+    def test_telegram_button_asks_teacher_first(self):
+        from api.telegram import match_result_input as mri
+        from api.views.assets import TeacherRequired
+        with patch.object(mri, '_handle_callback', side_effect=TeacherRequired('x')), \
+                patch.object(mri, '_find_open', return_value=None), \
+                patch.object(mri, '_edit') as edit, patch.object(mri, '_result_keyboard', return_value={}):
+            self.assertIn('교사', mri.handle_callback(MagicMock(), 'ABCD1234.E2', 1, 2, None)['toast'])
+        self.assertIn('교사를 먼저', edit.call_args[0][2])
+
+
 class MatchingExtraChatTests(SimpleTestCase):
     def test_all_regions_board_also_goes_to_previous_chat(self):
         from unittest.mock import MagicMock, patch

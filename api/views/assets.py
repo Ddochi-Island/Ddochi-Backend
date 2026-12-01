@@ -615,7 +615,11 @@ def update_match(request, *args, **kwargs):
     if not result_val:
         return JsonResponse({'success': False, 'message': f'알 수 없는 결과: {match_result}'}, status=400)
 
-    if not record_match_result(client, sarang_id, result_val, sub_reason):
+    try:
+        ok = record_match_result(client, sarang_id, result_val, sub_reason)
+    except TeacherRequired as e:
+        return JsonResponse({'success': False, 'message': str(e)}, status=400)
+    if not ok:
         return JsonResponse({'success': False, 'message': '진행 중인 매칭 일정이 없어요'}, status=404)
     return JsonResponse({'success': True, 'message': '결과가 입력됐어!'})
 
@@ -1157,6 +1161,28 @@ def _match_stage_stmt(sarang_id, result_code):
             'args': [stage, sarang_id, *before]}
 
 
+class TeacherRequired(Exception):
+    """만남(⭕️) 결과인데 교사가 안 들어간 건 — 교사 먼저 입력하게(2026-12-02, 결과 먼저 넣으면 /t가 열린 매칭을 못 찾음)."""
+
+
+_MET_RESULTS = ('UNFIT', 'DROPOUT', 'SECOND_MEET', 'CONSULT_WIN')
+TEACHER_REQUIRED_MSG = '교사가 아직 입력 안 됐어요. 교사를 먼저 입력하고 결과를 넣어주세요'
+
+
+def _require_teacher(client, sarang_id, result_val):
+    if result_val not in _MET_RESULTS:
+        return
+    row = client.query_one(
+        """SELECT CASE WHEN hj.TEACHER_MEMBER_ID IS NOT NULL OR hj.TEACHER_NAME_OVERRIDE IS NOT NULL
+                         OR EXISTS (SELECT 1 FROM SARANG_MATCH_HISTORIES x WHERE x.SARANG_ID = hj.SARANG_ID
+                                     AND x.RESULT IS NULL AND x.TEACHER_MEMBER_ID IS NOT NULL) THEN 1 ELSE 0 END AS OK
+             FROM SARANG_HAB_JAE_YANG hj WHERE hj.SARANG_ID = :1 AND hj.IS_ACTIVE = 1""",
+        [sarang_id],
+    )
+    if row and row['ok'] != '1':
+        raise TeacherRequired(TEACHER_REQUIRED_MSG)
+
+
 def record_match_result(client, sarang_id, result_val, sub_reason):
     """열린(RESULT IS NULL) 매칭 시도에 최종 결과(취소/비합/탈락/상담따기)를 기록 — 웹 결과입력과 텔레그램(/r_)이 공유.
     열린 시도가 없으면 False."""
@@ -1167,6 +1193,7 @@ def record_match_result(client, sarang_id, result_val, sub_reason):
     )
     if not cur:
         return False
+    _require_teacher(client, sarang_id, result_val)
     stmts = [{'sql': "UPDATE SARANG_MATCH_HISTORIES SET RESULT = :1, SUB_REASON = :2, STATUS = 'FINISHED' WHERE MATCH_ID = :3",
               'args': [result_val, sub_reason, cur['match_id']]}]
     stage_stmt = _match_stage_stmt(sarang_id, result_val)
@@ -1229,6 +1256,7 @@ def record_postpone(client, sarang_id, log_type, new_date, sabun, reason='', sub
     )
     if not cur:
         return False
+    _require_teacher(client, sarang_id, result_code)
 
     if log_type == '밀림처리':
         next_degree, next_attempt = int(cur['match_degree']), int(cur['attempt_count']) + 1
@@ -1293,7 +1321,11 @@ def postpone_meeting(request, *args, **kwargs):
     # 밀림 사유 / 2차만남 단기·장기(없으면 옛 화면 — 사유 없이). delayReason은 옛 화면 키
     picked = str(body.get('subReason') or body.get('delayReason') or '').strip()
     sub = (DELAY_REASONS if log_type == '밀림처리' else SECOND_TERMS).get(picked)
-    if not record_postpone(client, sarang_id, log_type, new_date, sabun, reason, sub):
+    try:
+        ok = record_postpone(client, sarang_id, log_type, new_date, sabun, reason, sub)
+    except TeacherRequired as e:
+        return JsonResponse({'success': False, 'message': str(e)}, status=400)
+    if not ok:
         return JsonResponse({'success': False, 'message': '진행 중인 매칭 일정이 없어요'}, status=404)
 
     return JsonResponse({'success': True, 'message': f'{log_type} 처리 완료!'})
