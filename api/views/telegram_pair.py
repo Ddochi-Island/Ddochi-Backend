@@ -40,6 +40,8 @@ CHANNEL_DEFS = {
     'schedDash':       {'field': 'schedDashChatId', 'label': '예약타임테이블', 'lastMsgIdField': 'lastSchedMsgId'},
     # 교사 급구 — 수지역 탭에서만 연결(2026-11-26). 합재양 카드와 목록을 올리는 방
     'teacherUrgent':   {'field': 'teacherUrgentChatId', 'label': '교사 급구', 'lastMsgIdField': 'lastTeacherUrgentMsgId'},
+    # 전도팀장 최종보고(매일 21:30) — 수지역 탭에서만 연결(2026-12-02)
+    'finalReport':     {'field': 'finalReportChatId', 'label': '전도팀장 최종보고'},
 }
 
 

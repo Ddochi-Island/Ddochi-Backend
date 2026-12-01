@@ -262,6 +262,9 @@ def telegram_callback(request, *args, **kwargs):
     if action == match_result_input.ACTION:  # 매칭 결과 버튼(/r_)
         return JsonResponse(match_result_input.handle_callback(
             client, args_str, chat_id, message_id, lambda c, sid: _resolve_actor(c, telegram_id, sid)))
+    if action == 'fr':  # 전도팀장 최종보고 [완료]
+        from api.telegram.final_report import handle_callback as final_report_callback
+        return JsonResponse(final_report_callback(client, args_str, chat_id, message_id, telegram_id))
     if action != 'hj':
         return JsonResponse({'toast': None})
 

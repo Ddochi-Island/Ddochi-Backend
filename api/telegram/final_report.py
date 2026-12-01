@@ -1,0 +1,91 @@
+# 전도팀장 최종보고 — 매일 21:30 전도팀장 취합방에 지역별 완료 현황 + [완료] 버튼, 누른 전도팀장 지역은 ⭕️(2026-12-02)
+import html
+import logging
+
+from django.conf import settings
+from django.utils import timezone
+
+from api.telegram import tel_router_client
+from api.telegram.callback_hmac import sign_callback_data
+from api.telegram.team_config import load_team_config, patch_team_config
+
+logger = logging.getLogger('api.telegram.final_report')
+
+TEAM_ID = '수지역'  # 방은 수지역 설정의 finalReportChatId(텔레그램 연결 창 수지역 탭)
+ACTION = 'fr'
+REGIONS = ('1', '2', '3', '4', '5', '6')
+_LEADER_SQL = """SELECT mah.REGION_CODE AS REGION, m.NAME, m.TELEGRAM_ID
+                   FROM MEMBER_POSITION_MAPPINGS p
+                   JOIN MEMBERS m ON m.MEMBER_ID = p.MEMBER_ID AND m.DELETED_AT IS NULL
+                   JOIN MEMBER_AFFILIATION_HISTORIES mah ON mah.MEMBER_ID = m.MEMBER_ID AND mah.IS_CURRENT = 1
+                  WHERE p.POSITION_CODE = 'team_evangelist'"""
+
+
+def _leaders(client):
+    """지역 → [{name, telegram_id}] (전도팀장)."""
+    out = {}
+    for r in client.query(_LEADER_SQL):
+        out.setdefault(str(r['region']), []).append(r)
+    return out
+
+
+def _tag(r):
+    """텔레그램 연결된 사람은 눌러서 알림 가는 태그, 아니면 이름만."""
+    name = html.escape(r['name'])
+    return f'<a href="tg://user?id={r["telegram_id"]}">{name}</a>' if r.get('telegram_id') else name
+
+
+def build_text(leaders, done):
+    lines = ['최종보고 완료']
+    for reg in REGIONS:
+        lines.append(f"{reg}/{'⭕️' if reg in done else (', '.join(_tag(r) for r in leaders.get(reg, [])) or '-')}")
+    return '\n'.join(lines)
+
+
+def _markup(chat_id, day):
+    secret = settings.TG_CALLBACK_HMAC_SECRET
+    data = sign_callback_data(secret, ACTION, day, chat_id) if secret else f'{ACTION}|{day}'
+    return {'inline_keyboard': [[{'text': '✅ 완료', 'callback_data': data}]]}
+
+
+def send_final_report(client):
+    cfg = load_team_config(client, TEAM_ID)
+    chat_id = cfg.get('finalReportChatId')
+    if not chat_id:
+        return {'skipped': True, 'reason': 'no_chat_id'}
+    day = timezone.localdate().isoformat()
+    res = tel_router_client.enqueue('sendMessage', {
+        'chat_id': chat_id, 'text': build_text(_leaders(client), {}), 'parse_mode': 'HTML',
+        'reply_markup': _markup(chat_id, day)}, await_result=True)
+    msg_id = (res.get('result') or {}).get('message_id') if res.get('ok') else None
+    if not msg_id:
+        logger.warning('[final_report] send rejected: %s', res.get('description'))
+        return {'sent': False}
+    # done은 통째로 비움(null) 뒤 새 날짜 — 어제 완료가 남지 않게
+    patch_team_config(client, TEAM_ID, {'finalReport': None}, 'system')
+    patch_team_config(client, TEAM_ID, {'finalReport': {'date': day, 'msgId': msg_id, 'done': {}}}, 'system')
+    return {'sent': True, 'messageId': msg_id}
+
+
+def handle_callback(client, day, chat_id, message_id, telegram_id):
+    """[완료] — 누른 사람이 전도팀장이면 그 지역을 ⭕️로 바꿔 메시지 수정."""
+    cfg = load_team_config(client, TEAM_ID)
+    state = cfg.get('finalReport') or {}
+    if state.get('date') != day or str(state.get('msgId')) != str(message_id):
+        return {'toast': '⚠️ 지난 보고야. 오늘 올라온 메시지에서 눌러줘'}
+    me = client.query_one(_LEADER_SQL + ' AND m.TELEGRAM_ID = :1 FETCH FIRST 1 ROWS ONLY', [telegram_id]) if telegram_id else None
+    if not me:
+        return {'toast': '⚠️ 전도팀장만 누를 수 있어(또치에 텔레그램 연결이 안 돼 있으면 안 눌려)'}
+    region = str(me['region'])
+    done = {**(state.get('done') or {}), region: me['name']}
+    if region not in (state.get('done') or {}):
+        patch_team_config(client, TEAM_ID, {'finalReport': {'done': {region: me['name']}}}, 'system')
+    markup = None if all(r in done for r in REGIONS) else _markup(chat_id, day)  # 다 끝나면 버튼 내림
+    payload = {'chat_id': chat_id, 'message_id': message_id, 'text': build_text(_leaders(client), done), 'parse_mode': 'HTML'}
+    if markup:
+        payload['reply_markup'] = markup
+    try:
+        tel_router_client.enqueue('editMessageText', payload)
+    except Exception:
+        logger.warning('[final_report] edit failed', exc_info=True)
+    return {'toast': f'⭕️ {region}지역 최종보고 완료!'}

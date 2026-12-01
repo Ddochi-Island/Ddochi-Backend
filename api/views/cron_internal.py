@@ -395,6 +395,17 @@ def send_teacher_urgent_view(request, *args, **kwargs):
 
 
 @csrf_exempt
+def send_final_report_view(request, *args, **kwargs):
+    """매일 21:30 — 전도팀장 최종보고(수지역 finalReportChatId 방)."""
+    if request.method not in ['POST']:
+        return JsonResponse({"error": "method_not_allowed"}, status=405)
+    if not check_internal_auth(request):
+        return JsonResponse({'error': 'unauthorized'}, status=401)
+    from api.telegram.final_report import send_final_report
+    return JsonResponse({'success': True, 'result': send_final_report(DataRouterClient())})
+
+
+@csrf_exempt
 def send_sprout_board_view(request, *args, **kwargs):
     """매일 22시 — 수지역 떡잎 전광판("[대학] 전도시스템" 방)."""
     if request.method not in ['POST']:
