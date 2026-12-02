@@ -40,19 +40,29 @@ def _josa(word):
 
 def _locked_chat(client, region):
     """오늘 최종보고를 끝낸 지역이면 취합방 chat_id, 아니면 None."""
-    if _replaying.get() or not region:
+    if _replaying.get():
         return None
     cfg = load_team_config(client, TEAM_ID)
     state = cfg.get('finalReport') or {}
-    if state.get('date') != timezone.localdate().isoformat() or str(region) not in (state.get('done') or {}):
+    done_today = state.get('date') == timezone.localdate().isoformat() and str(region) in (state.get('done') or {})
+    if not (done_today or _after_close()):
         return None
     return cfg.get('finalReportChatId')
+
+
+ALL_LOCK_HOUR = 23  # 23시~자정은 완료 여부와 상관없이 모든 지역 재가 요청(2026-12-03 사용자 결정)
+
+
+def _after_close():
+    return timezone.localtime().hour >= ALL_LOCK_HOUR
 
 
 def _any_locked(client):
     """오늘 완료한 지역이 하나라도 있나 — 없으면 지역·요청자 조회 없이 바로 통과."""
     if _replaying.get():
         return False
+    if _after_close():
+        return True
     state = load_team_config(client, TEAM_ID).get('finalReport') or {}
     return state.get('date') == timezone.localdate().isoformat() and bool(state.get('done'))
 
@@ -93,7 +103,7 @@ def hold(client, region, requester, sarang_id, label, kind, payload):
     client.exec(
         """INSERT INTO FINAL_REPORT_REQUESTS (REQ_ID, REGION_CODE, REQUESTER, LABEL, KIND, PAYLOAD)
            VALUES (:1, :2, :3, :4, :5, :6)""",
-        [rid, str(region), requester, label, kind, json.dumps({**payload, 'sarangId': sarang_id}, ensure_ascii=False)])
+        [rid, str(region or '?'), requester, label, kind, json.dumps({**payload, 'sarangId': sarang_id}, ensure_ascii=False)])
     tel_router_client.enqueue('sendMessage', {
         'chat_id': chat_id, 'text': _request_text(region, requester, _sarang_name(client, sarang_id), label),
         'parse_mode': 'HTML', 'reply_markup': _markup(chat_id, rid)})

@@ -1067,7 +1067,7 @@ class FinalReportGateTests(SimpleTestCase):
     def _cfg(self, done):
         return {'finalReportChatId': '-100', 'finalReport': {'date': timezone.localdate().isoformat(), 'done': done}}
 
-    def _view(self, done, body):
+    def _view(self, done, body, after_close=False):
         from django.test import RequestFactory
         from api.telegram import final_report_gate as g
         calls = []
@@ -1084,6 +1084,7 @@ class FinalReportGateTests(SimpleTestCase):
         with patch('api.clients.data_router.DataRouterClient', return_value=client), \
                 patch.object(g, 'load_team_config', return_value=self._cfg(done)), \
                 patch('api.telegram.matching_dashboard.team_for_sarang', return_value='3'), \
+                patch.object(g, '_after_close', return_value=after_close), \
                 patch.object(g.tel_router_client, 'enqueue') as enq:
             resp = fake_view(req)
         return json.loads(resp.content), calls, client, enq
@@ -1102,6 +1103,11 @@ class FinalReportGateTests(SimpleTestCase):
         _, calls, _, enq = self._view({'3': '조하영'}, {'type': 'ttagi', 'rowIndex': 'S1'})
         self.assertEqual(len(calls), 1)
         enq.assert_not_called()
+
+    def test_after_23_all_regions_hold(self):
+        data, calls, _, _ = self._view({}, {'type': 'status', 'rowIndex': 'S1'}, after_close=True)
+        self.assertTrue(data['pending'])
+        self.assertEqual(calls, [])
 
     def test_approve_replays_and_reject_discards(self):
         from api.telegram import final_report_gate as g
