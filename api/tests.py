@@ -1104,10 +1104,10 @@ class FinalReportGateTests(SimpleTestCase):
         self.assertEqual(len(calls), 1)
         enq.assert_not_called()
 
-    def test_after_23_all_regions_hold(self):
-        data, calls, _, _ = self._view({}, {'type': 'status', 'rowIndex': 'S1'}, after_close=True)
-        self.assertTrue(data['pending'])
-        self.assertEqual(calls, [])
+    def test_after_23_saves_directly_even_for_done_region(self):
+        data, calls, _, enq = self._view({'3': '조하영'}, {'type': 'status', 'rowIndex': 'S1'}, after_close=True)
+        self.assertEqual(len(calls), 1)
+        enq.assert_not_called()
 
     def test_approve_replays_and_reject_discards(self):
         from api.telegram import final_report_gate as g

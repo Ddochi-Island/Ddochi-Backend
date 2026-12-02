@@ -44,17 +44,16 @@ def _locked_chat(client, region):
         return None
     cfg = load_team_config(client, TEAM_ID)
     state = cfg.get('finalReport') or {}
-    done_today = state.get('date') == timezone.localdate().isoformat() and str(region) in (state.get('done') or {})
-    if not (done_today or _after_close()):
+    if _after_close() or state.get('date') != timezone.localdate().isoformat() or str(region) not in (state.get('done') or {}):
         return None
     return cfg.get('finalReportChatId')
 
 
-ALL_LOCK_HOUR = 23  # 23시~자정은 완료 여부와 상관없이 모든 지역 재가 요청(2026-12-03 사용자 결정)
+DAY_END_HOUR = 23  # 23시 이후 수정은 다음 날 몫이라 재가 요청 없이 바로 반영(2026-12-03 사용자 결정, 재가 집계 23시 경계와 같음)
 
 
 def _after_close():
-    return timezone.localtime().hour >= ALL_LOCK_HOUR
+    return timezone.localtime().hour >= DAY_END_HOUR
 
 
 def _any_locked(client):
@@ -62,7 +61,7 @@ def _any_locked(client):
     if _replaying.get():
         return False
     if _after_close():
-        return True
+        return False
     state = load_team_config(client, TEAM_ID).get('finalReport') or {}
     return state.get('date') == timezone.localdate().isoformat() and bool(state.get('done'))
 
