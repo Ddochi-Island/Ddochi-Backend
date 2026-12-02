@@ -17,6 +17,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from api.auth.gate import get_author_context, require_jwt
 from api.clients.data_router import DataRouterClient, DataRouterError
+from api.telegram.final_report_gate import gated
 from api.telegram.habjaeyang import PRIOR_HJ_COLS, _build_text as _build_hj_text, _fetch as _fetch_hj, prior_hj_label, send_habjaeyang_to_telegram
 from api.telegram.matching_dashboard import refresh_matching_dashboard_for_sarang
 from api.telegram.shed_union_dashboards import refresh_shed_sched, refresh_shed_tm, refresh_shed_unified, shed_groups_for_sarang
@@ -116,6 +117,14 @@ def _trunc_chars(s, max_chars):
     # _trunc를 쓰면 한글이 1/3 길이(100자→33자)로 잘려서 합재양 카드가 중간에 끊겼음(2026-09-29 실측:
     # 9/25 이후 작성분 중 일정 11건, 내적이미지 18건 등이 잘림 — 9/25에 이 컬럼들이 바이트라고 잘못 판단함).
     return s[:max_chars] if s else s
+
+
+def _guide_region(client, name):
+    """합재양에 적힌 인도자 이름 → 지역(최종보고 게이트용). 못 찾으면 None(요청자 지역으로)."""
+    mid = _member_id_by_name(client, name)
+    row = client.query_one("SELECT REGION_CODE FROM MEMBER_AFFILIATION_HISTORIES WHERE MEMBER_ID = :1 AND IS_CURRENT = 1",
+                           [mid]) if mid else None
+    return row['region_code'] if row else None
 
 
 def _member_id_by_name(client, name):
@@ -533,6 +542,7 @@ SECOND_TERMS = {'단기': 'SECOND_SHORT', '장기': 'SECOND_LONG'}
 
 @csrf_exempt
 @require_jwt
+@gated(lambda b: {'status': '매칭 결과 입력', 'habjaeyang': '합재양 내용 수정'}.get(str(b.get('type') or '')))
 def update_match(request, *args, **kwargs):
     """매칭 화면의 다목적 업데이트 — type='status'는 결과입력(취소/비합/탈락/상담따기,
     MatchResultPopup 6옵션 중 밀림/2차만남은 /api/postpone-meeting으로 따로 감),
@@ -626,6 +636,8 @@ def update_match(request, *args, **kwargs):
 
 @csrf_exempt
 @require_jwt
+@gated(lambda b: '합재양 제출' if (b.get('data') or {}).get('logType') == '합재양작성' else None,
+       sarang_of=lambda b: (b.get('data') or {}).get('rowIndex'))
 def submit_result(request, *args, **kwargs):
     """TM 통화/진행 결과 기록. 통화 결과는 TM_LOGS(RESULT), 통화가 아닌 이벤트(문자 발송)는
     SARANG_ACTIVITY_LOGS(EVENT_TYPE)에 남김 — 두 테이블의 CHECK 제약과 1:1로 맞춘 매핑.
@@ -779,6 +791,7 @@ def submit_result(request, *args, **kwargs):
 
 @csrf_exempt
 @require_jwt
+@gated(lambda b: '매칭 결과 삭제' if b.get('source') == 'match' else None)
 def delete_log(request, *args, **kwargs):
     """TM 로그 한 줄 삭제("되돌리기"/개별 로그 × 버튼 공용). 만남픽스(RESULT='MEET_FIX')
     로그를 지우면 SARANG.STAGE도 그 이전 단계('티엠')로 되돌림 — 안 그러면 로그는
@@ -892,6 +905,7 @@ _HJ_SELECT_COLS = {
 
 @csrf_exempt
 @require_jwt
+@gated(lambda b: '매칭 날짜 수정' if b.get('type') == 'date' else None)
 def edit_match(request, *args, **kwargs):
     """매칭 절대 지켜! 카드의 날짜수정/섭외자·인도자수정/교사입력 액션. type별 분기는
     MatchingScreen.vue의 editMatchAction/editSubName/editGuideName/handleTeacherSubmit과 1:1."""
@@ -1087,6 +1101,7 @@ def _cancel_habjaeyang_approval(client, sarang_id, sabun):
 
 @csrf_exempt
 @require_jwt
+@gated(lambda b: {'재가': '합재양 재가', '반려': '합재양 반려', '재가취소': '합재양 재가 취소'}.get(str(b.get('status') or '').strip()))
 def update_approval(request, *args, **kwargs):
     """합재양 재가/반려 처리 — 매칭 절대 지켜! 🔒 버튼 뒤의 결정 팝업(showApprDecisionPopup)."""
     if request.method not in ['POST']:
@@ -1308,6 +1323,7 @@ def record_postpone(client, sarang_id, log_type, new_date, sabun, reason='', sub
 
 @csrf_exempt
 @require_jwt
+@gated(lambda b: {'밀림처리': '밀림·시간 수정', '2차만남': '2차만남 입력'}.get(str(b.get('logType') or '')))
 def postpone_meeting(request, *args, **kwargs):
     """결과입력의 밀림/2차만남 처리 — 현재 열린(RESULT IS NULL) 매칭 시도를 마무리하고
     새 시도 행을 추가. SARANG_MATCH_HISTORIES는 append-only라 밀림은 같은 차수 안에서
@@ -1361,6 +1377,8 @@ def get_center_assets(request, *args, **kwargs):
 
 @csrf_exempt
 @require_jwt
+@gated(lambda b: '합재양 제출', sarang_of=lambda b: None,
+       region_of=lambda c, b: _guide_region(c, ((b.get('data') or {}).get('habjaeyang') or {}).get('guide')))
 def submit_habjaeyang_new(request, *args, **kwargs):
     """기존 TM 리드 없이 합재양 작성 화면에서 바로 새 사랑이(SARANG)를 만드는 경로.
     submit_result의 '합재양작성' 분기(기존 SARANG_ID가 있는 경우)와 짝을 이룸 —

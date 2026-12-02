@@ -448,3 +448,14 @@ def send_region_shed_dashboards(request, *args, **kwargs):
             except Exception as e:
                 results[f'{region}:{handler}'] = {'sent': False, 'error': str(e)}
     return JsonResponse({'success': True, 'results': results})
+
+
+@csrf_exempt
+def send_final_report_reminder_view(request, *args, **kwargs):
+    """21:50~22:30 5분마다 — 전도팀장 최종보고 미완료 지역 독촉."""
+    if request.method not in ['POST']:
+        return JsonResponse({"error": "method_not_allowed"}, status=405)
+    if not check_internal_auth(request):
+        return JsonResponse({'error': 'unauthorized'}, status=401)
+    from api.telegram.final_report import send_final_report_reminder
+    return JsonResponse({'success': True, 'result': send_final_report_reminder(DataRouterClient())})

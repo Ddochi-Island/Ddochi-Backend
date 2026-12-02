@@ -73,11 +73,32 @@ def send_final_report(client):
     return {'sent': True, 'messageId': msg_id}
 
 
+URGENT_TIMES = ('22:20', '22:25')
+
+
+def send_final_report_reminder(client, now=None):
+    """21:50~22:30 5분마다 — 아직 완료 안 한 지역 전도팀장을 태그해 현황을 다시 올림(22:20·22:25는 마감 경고)."""
+    cfg = load_team_config(client, TEAM_ID)
+    chat_id, state = cfg.get('finalReportChatId'), cfg.get('finalReport') or {}
+    now = now or timezone.localtime()
+    day = now.date().isoformat()
+    if not chat_id or state.get('date') != day:
+        return {'skipped': True, 'reason': 'no_report_today'}
+    leaders, done = _leaders(client, cfg), state.get('done') or {}
+    if all(r in done for r in _regions(leaders)):
+        return {'skipped': True, 'reason': 'all_done'}
+    head = '🚨🚨곧 수정 불가로 마감됩니다' if now.strftime('%H:%M') in URGENT_TIMES else '⏰ 아직 최종보고 안 한 지역이 있어요'
+    res = tel_router_client.enqueue('sendMessage', {
+        'chat_id': chat_id, 'text': head + '\n' + build_text(leaders, done), 'parse_mode': 'HTML',
+        'reply_markup': _markup(chat_id, day)}, await_result=True)
+    return {'sent': bool(res.get('ok'))}
+
+
 def handle_callback(client, day, chat_id, message_id, telegram_id):
-    """[완료] — 누른 사람이 전도팀장이면 그 지역을 ⭕️로 바꿔 메시지 수정."""
+    """[완료] — 누른 사람이 전도팀장이면 그 지역을 ⭕️로 바꿔 누른 메시지를 수정(오늘 올라온 첫 보고·독촉 어느 것이든)."""
     cfg = load_team_config(client, TEAM_ID)
     state = cfg.get('finalReport') or {}
-    if state.get('date') != day or str(state.get('msgId')) != str(message_id):
+    if state.get('date') != day:
         return {'toast': '⚠️ 지난 보고야. 오늘 올라온 메시지에서 눌러줘'}
     leaders = _leaders(client, cfg)
     me = next((r for rs in leaders.values() for r in rs

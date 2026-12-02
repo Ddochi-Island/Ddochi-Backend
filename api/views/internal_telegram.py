@@ -15,6 +15,7 @@ from api.telegram import habjaeyang_text, match_result_input
 from api.telegram.name_lookup import find_open_matches
 from api.telegram.shed_union_dashboards import refresh_shed_tm, refresh_shed_unified, shed_groups_for_sarang
 from api.telegram.team_stats import refresh_team_stats_for_sarang
+from api.telegram import final_report_gate
 from api.views.assets import _cancel_habjaeyang_approval, _member_id_by_name, _set_habjaeyang_approval, _toggle_hj_field
 
 HJ_SHORT = {'r': 'reply', 'w': 'window', 'a': 'approve', 'n': 'noop', 'u': 'unapprove'}
@@ -81,6 +82,8 @@ def _handle_hj(client, args, chat_id, message_id, telegram_id):
         actor = _resolve_actor(client, telegram_id, sarang_id)
         if not actor:
             return {'toast': '⚠️ 처리 실패'}
+        final_report_gate.hold_fn(client, sarang_id, telegram_id, f'합재양 반려({reason})', '_set_habjaeyang_approval',
+                                  [sarang_id, actor, 'rejected', reason])
         result = _set_habjaeyang_approval(client, sarang_id, actor, 'rejected', reason=reason)
         if result is None:
             return {'toast': '⚠️ 합재양 없음'}
@@ -122,6 +125,8 @@ def _handle_hj(client, args, chat_id, message_id, telegram_id):
         actor = _resolve_actor(client, telegram_id, sarang_id)
         if not actor:
             return {'toast': '⚠️ 처리 실패'}
+        final_report_gate.hold_fn(client, sarang_id, telegram_id, '합재양 재가', '_set_habjaeyang_approval',
+                                  [sarang_id, actor, 'approved'])
         result = _set_habjaeyang_approval(client, sarang_id, actor, 'approved')
         if result is None:
             return {'toast': '⚠️ 합재양 없음'}
@@ -134,6 +139,8 @@ def _handle_hj(client, args, chat_id, message_id, telegram_id):
         actor = _resolve_actor(client, telegram_id, sarang_id)
         if not actor:
             return {'toast': '⚠️ 처리 실패'}
+        final_report_gate.hold_fn(client, sarang_id, telegram_id, '합재양 재가 취소', '_cancel_habjaeyang_approval',
+                                  [sarang_id, actor])
         msg = _cancel_habjaeyang_approval(client, sarang_id, actor)
         if msg:
             return {'toast': f'⚠️ {msg}'}
@@ -261,14 +268,19 @@ def telegram_callback(request, *args, **kwargs):
     client = DataRouterClient()
     if action == match_result_input.ACTION:  # 매칭 결과 버튼(/r_)
         return JsonResponse(match_result_input.handle_callback(
-            client, args_str, chat_id, message_id, lambda c, sid: _resolve_actor(c, telegram_id, sid)))
+            client, args_str, chat_id, message_id, lambda c, sid: _resolve_actor(c, telegram_id, sid), telegram_id))
     if action == 'fr':  # 전도팀장 최종보고 [완료]
         from api.telegram.final_report import handle_callback as final_report_callback
         return JsonResponse(final_report_callback(client, args_str, chat_id, message_id, telegram_id))
+    if action == final_report_gate.ACTION:  # 최종보고 뒤 수정 재가 [재가]/[반려]
+        return JsonResponse(final_report_gate.handle_callback(client, args_str, chat_id, message_id, telegram_id))
     if action != 'hj':
         return JsonResponse({'toast': None})
 
-    result = _handle_hj(client, args_str, chat_id, message_id, telegram_id)
+    try:
+        result = _handle_hj(client, args_str, chat_id, message_id, telegram_id)
+    except final_report_gate.ApprovalPending:
+        result = {'toast': '📝 최종보고 끝난 지역이라 취합방에 재가 요청을 올렸어'}
     return JsonResponse(result)
 
 
@@ -302,7 +314,7 @@ def telegram_match_result(request, *args, **kwargs):
             return JsonResponse({'ok': False})
         match_result_input.handle_date_reply(
             client, short, kind, body.get('text'), chat_id, body.get('replyTo'), body.get('promptMessageId'),
-            lambda c, sid: _resolve_actor(c, telegram_id, sid))
+            lambda c, sid: _resolve_actor(c, telegram_id, sid), telegram_id)
     else:
         match_result_input.start(client, short, chat_id, body.get('replyTo'))
     return JsonResponse({'ok': True})

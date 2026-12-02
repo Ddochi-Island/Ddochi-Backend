@@ -133,12 +133,16 @@ def start(client, short, chat_id, reply_to=None):
     _send(chat_id, _head(row) + '\n결과를 골라줘', markup, reply_to)
 
 
-def handle_callback(client, args, chat_id, message_id, actor_resolver):
+def handle_callback(client, args, chat_id, message_id, actor_resolver, telegram_id=None):
     """버튼 탭 — 만남(⭕️) 결과인데 교사가 없으면 저장 안 하고 교사 먼저 입력하라고(결과 버튼은 그대로 다시)."""
     from api.views.assets import TeacherRequired
+    from api.telegram.final_report_gate import ApprovalPending
 
     try:
-        return _handle_callback(client, args, chat_id, message_id, actor_resolver)
+        return _handle_callback(client, args, chat_id, message_id, actor_resolver, telegram_id)
+    except ApprovalPending as e:
+        _edit(chat_id, message_id, '📝 ' + str(e))
+        return {'toast': '취합방에 재가 요청을 올렸어'}
     except TeacherRequired:
         short = str(args or '').partition('.')[0]
         row = _find_open(client, short)
@@ -149,10 +153,11 @@ def handle_callback(client, args, chat_id, message_id, actor_resolver):
 _NEED_TEACHER = '⚠️ 교사가 아직 입력 안 됐어. 교사를 먼저 입력하고 결과를 골라줘\n예) <code>/t 섭외자이름 교사이름</code>'
 
 
-def _handle_callback(client, args, chat_id, message_id, actor_resolver):
+def _handle_callback(client, args, chat_id, message_id, actor_resolver, telegram_id=None):
     """버튼 탭. args = '<short>.<code>' — code: 상담연결 W, 2차 단기/장기 S1/S2, 밀림 D1/D2, 끝(E1~E8), 미정(S10/S20/D10/D20), 뒤로(b).
     옛 버튼(C/U/X·C1/U2…·D·S·S0)도 그대로 받음."""
     from api.views.assets import MET_ASK, met_result, record_match_result, record_postpone, reopen_last_result  # 순환 import 회피
+    from api.telegram.final_report_gate import hold_fn
 
     short, _, code = str(args or '').partition('.')
     if code == 'R':  # 직전 결과 수정 — 되돌리고 결과 버튼을 다시 보여줌
@@ -160,6 +165,7 @@ def _handle_callback(client, args, chat_id, message_id, actor_resolver):
         if not last:
             _edit(chat_id, message_id, '⚠️ 수정할 결과가 없어')
             return {'toast': '수정할 결과가 없어'}
+        hold_fn(client, last['sarang_id'], telegram_id, '매칭 결과 수정', 'reopen_last_result', [last['sarang_id']])
         reopen_last_result(client, last['sarang_id'])
         row = _find_open(client, short)
         _edit(chat_id, message_id, _head(row) + f"\n✏️ {html.escape(last['label'] or '-')} 결과를 지웠어. 새 결과를 골라줘",
@@ -176,6 +182,7 @@ def _handle_callback(client, args, chat_id, message_id, actor_resolver):
         return {'toast': None}
 
     if code == 'W':
+        hold_fn(client, row['sarang_id'], telegram_id, '매칭 결과 입력(상담연결)', 'record_match_result', [row['sarang_id'], 'CONSULT_WIN', None])
         record_match_result(client, row['sarang_id'], 'CONSULT_WIN', None)
         _edit(chat_id, message_id, f'✅ {head}\n→ 상담연결 입력 완료')
         return {'toast': '상담연결 입력 완료'}
@@ -191,8 +198,9 @@ def _handle_callback(client, args, chat_id, message_id, actor_resolver):
             return {'toast': None}
         if ending[2]:
             result, sub = met_result(label, ending[2] == 'm')
-        record_match_result(client, row['sarang_id'], result, sub)
         shown = label + {'m': '(만남)', 'n': '(안 만남)'}.get(ending[2], '')
+        hold_fn(client, row['sarang_id'], telegram_id, f'매칭 결과 입력({shown})', 'record_match_result', [row['sarang_id'], result, sub])
+        record_match_result(client, row['sarang_id'], result, sub)
         _edit(chat_id, message_id, f'✅ {head}\n→ {shown} 입력 완료')
         return {'toast': f'{shown} 입력 완료'}
 
@@ -209,6 +217,8 @@ def _handle_callback(client, args, chat_id, message_id, actor_resolver):
         if not 0 <= idx < len(reasons):
             return {'toast': '⚠️ 알 수 없는 사유'}
         label, sub = reasons[idx]
+        hold_fn(client, row['sarang_id'], telegram_id, f'매칭 결과 입력({label})', 'record_match_result',
+                [row['sarang_id'], _RESULT_BY_CODE[code[0]][1], sub])
         record_match_result(client, row['sarang_id'], _RESULT_BY_CODE[code[0]][1], sub)
         _edit(chat_id, message_id, f'✅ {head}\n→ {label} 입력 완료')
         return {'toast': f'{label} 입력 완료'}
@@ -232,8 +242,11 @@ def _handle_callback(client, args, chat_id, message_id, actor_resolver):
     if code.endswith('0') and parse_kind(code[:-1]):  # 날짜 미정(S0, D10/D20, 옛 버튼 D0)
         base, reason = parse_kind(code[:-1])
         actor = actor_resolver(client, row['sarang_id'])
-        record_postpone(client, row['sarang_id'], POSTPONE[base], '미정', actor, sub_reason=reason[1] if reason else None)
         label = _RESULT_BY_CODE[base][0] + (f'({reason[0]})' if reason else '')
+        sub_reason = reason[1] if reason else None
+        hold_fn(client, row['sarang_id'], telegram_id, f'{label} 입력(날짜 미정)', 'record_postpone',
+                [row['sarang_id'], POSTPONE[base], '미정', actor, '', sub_reason])
+        record_postpone(client, row['sarang_id'], POSTPONE[base], '미정', actor, sub_reason=sub_reason)
         _edit(chat_id, message_id, f'✅ {head}\n→ {label} (날짜 미정) 입력 완료')
         return {'toast': '입력 완료'}
 
@@ -256,7 +269,7 @@ def parse_date(text, today=None):
     return dt.strftime('%Y-%m-%d %H:%M')
 
 
-def handle_date_reply(client, short, kind, text, chat_id, reply_to, prompt_message_id, actor_resolver):
+def handle_date_reply(client, short, kind, text, chat_id, reply_to, prompt_message_id, actor_resolver, telegram_id=None):
     """날짜 안내 메시지에 단 답장 — 밀림/2차만남 저장."""
     from api.views.assets import record_postpone
 
@@ -271,9 +284,15 @@ def handle_date_reply(client, short, kind, text, chat_id, reply_to, prompt_messa
     base, reason = parse_kind(kind)
     label = _RESULT_BY_CODE[base][0] + (f'({reason[0]})' if reason else '')
     from api.views.assets import TeacherRequired
+    from api.telegram.final_report_gate import ApprovalPending, hold_fn
+    actor, sub_reason = actor_resolver(client, row['sarang_id']), (reason[1] if reason else None)
     try:
-        ok = record_postpone(client, row['sarang_id'], POSTPONE[base], when, actor_resolver(client, row['sarang_id']),
-                             sub_reason=reason[1] if reason else None)
+        hold_fn(client, row['sarang_id'], telegram_id, f"{label} 입력({when[5:].replace('-', '/')})", 'record_postpone',
+                [row['sarang_id'], POSTPONE[base], when, actor, '', sub_reason])
+        ok = record_postpone(client, row['sarang_id'], POSTPONE[base], when, actor, sub_reason=sub_reason)
+    except ApprovalPending as e:
+        _send(chat_id, '📝 ' + str(e), reply_to=reply_to)
+        return
     except TeacherRequired:
         _send(chat_id, _NEED_TEACHER, reply_to=reply_to)
         return

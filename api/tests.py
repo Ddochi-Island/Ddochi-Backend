@@ -3,6 +3,8 @@ import json
 from unittest.mock import MagicMock, patch
 
 from django.test import SimpleTestCase, override_settings
+from django.http import JsonResponse
+from django.utils import timezone
 
 ALLOWED = 'https://shed-event.vercel.app'
 
@@ -331,7 +333,8 @@ class TelegramMatchResultTests(SimpleTestCase):
         with patch.object(m, '_find_open', return_value=self.ROW), \
              patch.object(m.tel_router_client, 'enqueue', side_effect=lambda meth, p, **k: sent.append((meth, p))), \
              patch('api.views.assets.record_match_result', return_value=True) as rmr, \
-             patch('api.views.assets.record_postpone', return_value=True) as rp:
+             patch('api.views.assets.record_postpone', return_value=True) as rp, \
+             patch('api.telegram.final_report_gate._any_locked', return_value=False):
             toast = m.handle_callback(None, f'36017851.{code}', -100123, 7, lambda c, sid: 'actor')
         return toast, sent, rmr, rp
 
@@ -1028,3 +1031,113 @@ class ErpFirstMeetTests(SimpleTestCase):
         m = lambda a, at, res: {'match_degree': '1', 'attempt_count': str(a), 'matched_at': at, 'result': res, 'result_label': res, 'sub_reason_label': None}
         meets = _match_summary([m(1, '2026-11-20T15:00', 'CANCEL'), m(2, '2026-11-25T15:00', 'UNFIT'), m(3, '2026-11-26T15:00', None)], None)['meets']
         self.assertEqual([x['icon'] for x in meets], ['❌', '⭕️', ''])
+
+
+class FinalReportReminderTests(SimpleTestCase):
+    LEADERS = [{'region': '1', 'name': '황성빈', 'telegram_id': '11'}, {'region': '2', 'name': '유은솔', 'telegram_id': '22'}]
+
+    def _run(self, hhmm, done):
+        import datetime
+        from api.telegram import final_report as fr
+        client = MagicMock()
+        client.query.return_value = self.LEADERS
+        now = timezone.make_aware(datetime.datetime(2026, 12, 3, *map(int, hhmm.split(':'))))
+        cfg = {'finalReportChatId': '-100', 'finalReport': {'date': '2026-12-03', 'msgId': 1, 'done': done}}
+        with patch.object(fr, 'load_team_config', return_value=cfg), \
+                patch.object(fr.tel_router_client, 'enqueue', return_value={'ok': True}) as enq:
+            res = fr.send_final_report_reminder(client, now)
+        return res, enq
+
+    def test_tags_undone_and_urgent_at_2220(self):
+        res, enq = self._run('21:50', {'1': '황성빈'})
+        text = enq.call_args[0][1]['text']
+        self.assertTrue(text.startswith('⏰'))
+        self.assertIn('1/⭕️', text)
+        self.assertIn('tg://user?id=22', text)
+        _, enq = self._run('22:20', {})
+        self.assertTrue(enq.call_args[0][1]['text'].startswith('🚨🚨곧 수정 불가로 마감됩니다'))
+
+    def test_skips_when_all_regions_done(self):
+        res, enq = self._run('22:00', {r: 'x' for r in '123456'})
+        self.assertEqual(res['reason'], 'all_done')
+        enq.assert_not_called()
+
+
+class FinalReportGateTests(SimpleTestCase):
+    def _cfg(self, done):
+        return {'finalReportChatId': '-100', 'finalReport': {'date': timezone.localdate().isoformat(), 'done': done}}
+
+    def _view(self, done, body):
+        from django.test import RequestFactory
+        from api.telegram import final_report_gate as g
+        calls = []
+
+        @g.gated(lambda b: '매칭 결과 입력' if b.get('type') == 'status' else None)
+        def fake_view(request):
+            calls.append(json.loads(request.body))
+            return JsonResponse({'success': True})
+
+        req = RequestFactory().post('/x', data=json.dumps(body), content_type='application/json')
+        req.user = {'sabun': 'M1'}
+        client = MagicMock()
+        client.query_one.return_value = {'name': '김재민', 'region': '3'}
+        with patch('api.clients.data_router.DataRouterClient', return_value=client), \
+                patch.object(g, 'load_team_config', return_value=self._cfg(done)), \
+                patch('api.telegram.matching_dashboard.team_for_sarang', return_value='3'), \
+                patch.object(g.tel_router_client, 'enqueue') as enq:
+            resp = fake_view(req)
+        return json.loads(resp.content), calls, client, enq
+
+    def test_locked_region_holds_instead_of_saving(self):
+        data, calls, client, enq = self._view({'3': '조하영'}, {'type': 'status', 'rowIndex': 'S1'})
+        self.assertTrue(data['pending'])
+        self.assertEqual(calls, [])
+        self.assertIn('INSERT INTO FINAL_REPORT_REQUESTS', client.exec.call_args[0][0])
+        self.assertIn('3지역 김재민님이', enq.call_args[0][1]['text'])
+        self.assertIn('매칭 결과 입력을 요청하셨습니다', enq.call_args[0][1]['text'])
+
+    def test_other_region_or_non_target_runs_normally(self):
+        _, calls, _, enq = self._view({'1': '황성빈'}, {'type': 'status', 'rowIndex': 'S1'})
+        self.assertEqual(len(calls), 1)
+        _, calls, _, enq = self._view({'3': '조하영'}, {'type': 'ttagi', 'rowIndex': 'S1'})
+        self.assertEqual(len(calls), 1)
+        enq.assert_not_called()
+
+    def test_approve_replays_and_reject_discards(self):
+        from api.telegram import final_report_gate as g
+        calls = []
+
+        def raw(request):
+            calls.append((json.loads(request.body), request.user))
+            return JsonResponse({'success': True})
+
+        def run(code):
+            client = MagicMock()
+            req = {'req_id': 'R1', 'status': 'pending', 'kind': 'web', 'region_code': '3', 'requester': '김재민', 'label': '매칭 결과 입력',
+                   'payload': json.dumps({'view': 'raw_view', 'body': {'type': 'status'}, 'user': {'sabun': 'M1'}, 'sarangId': None})}
+            client.query_one.side_effect = lambda sql, args=None: req if 'FINAL_REPORT_REQUESTS' in sql else {'name': '황성빈'}
+            client.exec.return_value = 1
+            with patch.dict(g.WEB_VIEWS, {'raw_view': raw}), patch.object(g.tel_router_client, 'enqueue') as enq:
+                res = g.handle_callback(client, f'R1.{code}', -100, 9, '11')
+            return res, client, enq
+
+        res, client, enq = run('a')
+        self.assertEqual(calls, [({'type': 'status'}, {'sabun': 'M1'})])
+        self.assertIn('반영 완료', enq.call_args[0][1]['text'])
+        self.assertEqual(client.exec.call_args[0][1][0], 'approved')
+        res, client, enq = run('r')
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(client.exec.call_args[0][1][0], 'rejected')
+
+    def test_telegram_result_button_holds(self):
+        from api.telegram import final_report_gate as g, match_result_input as mri
+        client = MagicMock()
+        with patch.object(mri, '_find_open', return_value={'sarang_id': 'S1', 'name': 'x'}), patch.object(mri, '_head', return_value='h'), \
+                patch.object(g, 'load_team_config', return_value=self._cfg({'3': 'x'})), \
+                patch('api.telegram.matching_dashboard.team_for_sarang', return_value='3'), \
+                patch.object(g.tel_router_client, 'enqueue'), patch.object(mri, '_edit') as edit, \
+                patch('api.views.assets.record_match_result') as rec:
+            res = mri.handle_callback(client, 'ABC.W', -100, 5, lambda c, s: 'M1', '11')
+        rec.assert_not_called()
+        self.assertIn('재가 요청', res['toast'])
+        self.assertIn('재가 요청을 올렸어요', edit.call_args[0][2])

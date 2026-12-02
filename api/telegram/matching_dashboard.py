@@ -304,9 +304,8 @@ def _repin(chat_id, old_msg_id, new_msg_id):
         logger.warning('[matching_dashboard] repin failed', exc_info=True)
 
 
-def refresh_matching_dashboard_for_sarang(client, sarang_id):
-    """호출부가 team_id를 모를 때 쓰는 편의 함수 — 결과입력/재가/날짜수정 같은
-    sarang_id 단위 이벤트 훅에서 바로 부를 수 있게 INFLOW_MEMBER_ID로 team을 resolve."""
+def team_for_sarang(client, sarang_id):
+    """사랑이의 지역 — 인도자 → 소개자 → 유입자 소속(현재). 없으면 None."""
     row = client.query_one(
         """SELECT mah.REGION_CODE AS TEAM_ID
              FROM SARANG s
@@ -315,9 +314,16 @@ def refresh_matching_dashboard_for_sarang(client, sarang_id):
             WHERE s.SARANG_ID = :1""",
         [sarang_id],
     )
-    if not row or not row['team_id']:
+    return row['team_id'] if row and row['team_id'] else None
+
+
+def refresh_matching_dashboard_for_sarang(client, sarang_id):
+    """호출부가 team_id를 모를 때 쓰는 편의 함수 — 결과입력/재가/날짜수정 같은
+    sarang_id 단위 이벤트 훅에서 바로 부를 수 있게 INFLOW_MEMBER_ID로 team을 resolve."""
+    team_id = team_for_sarang(client, sarang_id)
+    if not team_id:
         return {'skipped': True, 'reason': 'team_missing'}
-    result = refresh_matching_dashboard(client, row['team_id'], allow_create=True)
+    result = refresh_matching_dashboard(client, team_id, allow_create=True)
     # 수지역(전 지역) 보드도 같은 사랑이를 보여주므로 함께 수정 — 새 메시지는 정각 크론에 맡기고 기존 메시지만 edit
     try:
         refresh_matching_dashboard(client, _ALL_REGIONS_TEAM_ID, allow_create=False)
