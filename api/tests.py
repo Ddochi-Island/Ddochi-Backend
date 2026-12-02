@@ -786,7 +786,6 @@ class FinalReportTests(SimpleTestCase):
     def test_leader_press_marks_region(self):
         from api.telegram import final_report as fr
         client = MagicMock()
-        client.query_one.return_value = {'region': '1', 'name': '황성빈', 'telegram_id': '11'}
         client.query.return_value = self.LEADERS
         cfg = {'finalReport': {'date': '2026-12-02', 'msgId': 7, 'done': {}}}
         with patch.object(fr, 'load_team_config', return_value=cfg), patch.object(fr, 'patch_team_config') as ptc, \
@@ -798,12 +797,24 @@ class FinalReportTests(SimpleTestCase):
     def test_non_leader_or_old_message_rejected(self):
         from api.telegram import final_report as fr
         client = MagicMock()
-        client.query_one.return_value = None
+        client.query.return_value = self.LEADERS
         cfg = {'finalReport': {'date': '2026-12-02', 'msgId': 7, 'done': {}}}
         with patch.object(fr, 'load_team_config', return_value=cfg), patch.object(fr, 'patch_team_config') as ptc:
             self.assertIn('전도팀장만', fr.handle_callback(client, '2026-12-02', -100, 7, '99')['toast'])
             self.assertIn('지난', fr.handle_callback(client, '2026-12-01', -100, 6, '11')['toast'])
         ptc.assert_not_called()
+
+    def test_extra_test_region_from_config(self):
+        from api.telegram import final_report as fr
+        client = MagicMock()
+        client.query.return_value = self.LEADERS
+        cfg = {'finalReportExtra': {'7': {'name': '김재민', 'telegram_id': '77'}},
+               'finalReport': {'date': '2026-12-02', 'msgId': 7, 'done': {}}}
+        self.assertTrue(fr.build_text(fr._leaders(client, cfg), {}).endswith('7/<a href="tg://user?id=77">김재민</a>'))
+        with patch.object(fr, 'load_team_config', return_value=cfg), patch.object(fr, 'patch_team_config'), \
+                patch.object(fr.tel_router_client, 'enqueue') as enq:
+            self.assertIn('7지역', fr.handle_callback(client, '2026-12-02', -100, 7, '77')['toast'])
+        self.assertIn('7/⭕️', enq.call_args[0][1]['text'])
 
 
 class MatchingExtraChatTests(SimpleTestCase):

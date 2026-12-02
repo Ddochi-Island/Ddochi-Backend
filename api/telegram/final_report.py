@@ -21,12 +21,18 @@ _LEADER_SQL = """SELECT mah.REGION_CODE AS REGION, m.NAME, m.TELEGRAM_ID
                   WHERE p.POSITION_CODE = 'team_evangelist'"""
 
 
-def _leaders(client):
-    """지역 → [{name, telegram_id}] (전도팀장)."""
+def _leaders(client, cfg=None):
+    """지역 → [{name, telegram_id}] (전도팀장). cfg.finalReportExtra {"7": {name, telegram_id}}는 테스트용 추가 칸."""
     out = {}
     for r in client.query(_LEADER_SQL):
         out.setdefault(str(r['region']), []).append(r)
+    for reg, r in ((cfg or {}).get('finalReportExtra') or {}).items():
+        out.setdefault(str(reg), []).append({'region': str(reg), **r})
     return out
+
+
+def _regions(leaders):
+    return REGIONS + tuple(sorted(k for k in leaders if k not in REGIONS))
 
 
 def _tag(r):
@@ -37,7 +43,7 @@ def _tag(r):
 
 def build_text(leaders, done):
     lines = ['최종보고 완료']
-    for reg in REGIONS:
+    for reg in _regions(leaders):
         lines.append(f"{reg}/{'⭕️' if reg in done else (', '.join(_tag(r) for r in leaders.get(reg, [])) or '-')}")
     return '\n'.join(lines)
 
@@ -55,7 +61,7 @@ def send_final_report(client):
         return {'skipped': True, 'reason': 'no_chat_id'}
     day = timezone.localdate().isoformat()
     res = tel_router_client.enqueue('sendMessage', {
-        'chat_id': chat_id, 'text': build_text(_leaders(client), {}), 'parse_mode': 'HTML',
+        'chat_id': chat_id, 'text': build_text(_leaders(client, cfg), {}), 'parse_mode': 'HTML',
         'reply_markup': _markup(chat_id, day)}, await_result=True)
     msg_id = (res.get('result') or {}).get('message_id') if res.get('ok') else None
     if not msg_id:
@@ -73,15 +79,17 @@ def handle_callback(client, day, chat_id, message_id, telegram_id):
     state = cfg.get('finalReport') or {}
     if state.get('date') != day or str(state.get('msgId')) != str(message_id):
         return {'toast': '⚠️ 지난 보고야. 오늘 올라온 메시지에서 눌러줘'}
-    me = client.query_one(_LEADER_SQL + ' AND m.TELEGRAM_ID = :1 FETCH FIRST 1 ROWS ONLY', [telegram_id]) if telegram_id else None
+    leaders = _leaders(client, cfg)
+    me = next((r for rs in leaders.values() for r in rs
+               if telegram_id and str(r.get('telegram_id')) == str(telegram_id)), None)
     if not me:
         return {'toast': '⚠️ 전도팀장만 누를 수 있어(또치에 텔레그램 연결이 안 돼 있으면 안 눌려)'}
     region = str(me['region'])
     done = {**(state.get('done') or {}), region: me['name']}
     if region not in (state.get('done') or {}):
         patch_team_config(client, TEAM_ID, {'finalReport': {'done': {region: me['name']}}}, 'system')
-    markup = None if all(r in done for r in REGIONS) else _markup(chat_id, day)  # 다 끝나면 버튼 내림
-    payload = {'chat_id': chat_id, 'message_id': message_id, 'text': build_text(_leaders(client), done), 'parse_mode': 'HTML'}
+    markup = None if all(r in done for r in _regions(leaders)) else _markup(chat_id, day)  # 다 끝나면 버튼 내림
+    payload = {'chat_id': chat_id, 'message_id': message_id, 'text': build_text(leaders, done), 'parse_mode': 'HTML'}
     if markup:
         payload['reply_markup'] = markup
     try:
