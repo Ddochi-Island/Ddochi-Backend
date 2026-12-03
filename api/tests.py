@@ -807,6 +807,17 @@ class FinalReportTests(SimpleTestCase):
             self.assertIn('지난', fr.handle_callback(client, '2026-12-01', -100, 6, '11')['toast'])
         ptc.assert_not_called()
 
+    def test_earlier_same_day_message_rejected_after_new_send(self):
+        from api.telegram import final_report as fr
+        client = MagicMock()
+        client.query.return_value = self.LEADERS
+        cfg = {'finalReport': {'date': '2026-12-02', 'key': '2026-12-02.abc123', 'msgId': 8, 'done': {}}}
+        with patch.object(fr, 'load_team_config', return_value=cfg), patch.object(fr, 'patch_team_config') as ptc, \
+                patch.object(fr.tel_router_client, 'enqueue'):
+            self.assertIn('지난', fr.handle_callback(client, '2026-12-02', -100, 7, '11')['toast'])
+            ptc.assert_not_called()
+            self.assertIn('1지역', fr.handle_callback(client, '2026-12-02.abc123', -100, 8, '11')['toast'])
+
     def test_extra_test_region_from_config(self):
         from api.telegram import final_report as fr
         client = MagicMock()

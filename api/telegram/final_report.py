@@ -1,6 +1,7 @@
 # 전도팀장 최종보고 — 매일 21:30 전도팀장 취합방에 지역별 완료 현황 + [완료] 버튼, 누른 전도팀장 지역은 ⭕️(2026-12-02)
 import html
 import logging
+import uuid
 
 from django.conf import settings
 from django.utils import timezone
@@ -48,9 +49,10 @@ def build_text(leaders, done):
     return '\n'.join(lines)
 
 
-def _markup(chat_id, day):
+def _markup(chat_id, key):
+    """key = 이번 발송 회차(날짜.랜덤) — 같은 날 먼저 보낸 테스트 메시지 버튼은 안 먹게."""
     secret = settings.TG_CALLBACK_HMAC_SECRET
-    data = sign_callback_data(secret, ACTION, day, chat_id) if secret else f'{ACTION}|{day}'
+    data = sign_callback_data(secret, ACTION, key, chat_id) if secret else f'{ACTION}|{key}'
     return {'inline_keyboard': [[{'text': '✅ 완료', 'callback_data': data}]]}
 
 
@@ -60,16 +62,17 @@ def send_final_report(client):
     if not chat_id:
         return {'skipped': True, 'reason': 'no_chat_id'}
     day = timezone.localdate().isoformat()
+    key = f'{day}.{uuid.uuid4().hex[:6]}'
     res = tel_router_client.enqueue('sendMessage', {
         'chat_id': chat_id, 'text': build_text(_leaders(client, cfg), {}), 'parse_mode': 'HTML',
-        'reply_markup': _markup(chat_id, day)}, await_result=True)
+        'reply_markup': _markup(chat_id, key)}, await_result=True)
     msg_id = (res.get('result') or {}).get('message_id') if res.get('ok') else None
     if not msg_id:
         logger.warning('[final_report] send rejected: %s', res.get('description'))
         return {'sent': False}
     # done은 통째로 비움(null) 뒤 새 날짜 — 어제 완료가 남지 않게
     patch_team_config(client, TEAM_ID, {'finalReport': None}, 'system')
-    patch_team_config(client, TEAM_ID, {'finalReport': {'date': day, 'msgId': msg_id, 'done': {}}}, 'system')
+    patch_team_config(client, TEAM_ID, {'finalReport': {'date': day, 'key': key, 'msgId': msg_id, 'done': {}}}, 'system')
     return {'sent': True, 'messageId': msg_id}
 
 
@@ -90,15 +93,15 @@ def send_final_report_reminder(client, now=None):
     head = '🚨🚨곧 수정 불가로 마감됩니다' if now.strftime('%H:%M') in URGENT_TIMES else '⏰ 아직 최종보고 안 한 지역이 있어요'
     res = tel_router_client.enqueue('sendMessage', {
         'chat_id': chat_id, 'text': head + '\n' + build_text(leaders, done), 'parse_mode': 'HTML',
-        'reply_markup': _markup(chat_id, day)}, await_result=True)
+        'reply_markup': _markup(chat_id, state.get('key') or day)}, await_result=True)
     return {'sent': bool(res.get('ok'))}
 
 
-def handle_callback(client, day, chat_id, message_id, telegram_id):
-    """[완료] — 누른 사람이 전도팀장이면 그 지역을 ⭕️로 바꿔 누른 메시지를 수정(오늘 올라온 첫 보고·독촉 어느 것이든)."""
+def handle_callback(client, key, chat_id, message_id, telegram_id):
+    """[완료] — 누른 사람이 전도팀장이면 그 지역을 ⭕️로 바꿔 누른 메시지를 수정(이번 회차 첫 보고·독촉 어느 것이든)."""
     cfg = load_team_config(client, TEAM_ID)
     state = cfg.get('finalReport') or {}
-    if state.get('date') != day:
+    if not state or (state.get('key') or state.get('date')) != key:
         return {'toast': '⚠️ 지난 보고야. 오늘 올라온 메시지에서 눌러줘'}
     leaders = _leaders(client, cfg)
     me = next((r for rs in leaders.values() for r in rs
@@ -109,7 +112,7 @@ def handle_callback(client, day, chat_id, message_id, telegram_id):
     done = {**(state.get('done') or {}), region: me['name']}
     if region not in (state.get('done') or {}):
         patch_team_config(client, TEAM_ID, {'finalReport': {'done': {region: me['name']}}}, 'system')
-    markup = None if all(r in done for r in _regions(leaders)) else _markup(chat_id, day)  # 다 끝나면 버튼 내림
+    markup = None if all(r in done for r in _regions(leaders)) else _markup(chat_id, key)  # 다 끝나면 버튼 내림
     payload = {'chat_id': chat_id, 'message_id': message_id, 'text': build_text(leaders, done), 'parse_mode': 'HTML'}
     if markup:
         payload['reply_markup'] = markup
