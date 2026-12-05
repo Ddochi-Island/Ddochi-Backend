@@ -213,7 +213,9 @@ def get_assets(request, *args, **kwargs):
             WHERE mah.REGION_CODE = :1
               AND s.STAGE NOT IN ('유입', '티엠')
               AND s.DELETED_AT IS NULL
-              AND s.CREATED_AT >= SYSTIMESTAMP - INTERVAL '30' DAY
+              -- 진행 중(결과 전) 매칭이 있으면 30일 넘어도 보임 — 밀려서 30일 넘긴 사람이 사라져서(2026-12-05, 매칭 현황판과 같게)
+              AND (s.CREATED_AT >= SYSTIMESTAMP - INTERVAL '30' DAY
+                   OR EXISTS (SELECT 1 FROM SARANG_MATCH_HISTORIES mp WHERE mp.SARANG_ID = s.SARANG_ID AND mp.RESULT IS NULL))
               -- 합당한 자 CRM에서 만남 픽스만 누르고 합재양은 홈에서 따로 써서 생긴 빈 쌍둥이 건(같은 번호에
               -- 합재양 있는 건이 따로 있음)은 날짜 미정 🔒으로 계속 남아서 뺌(2026-11-15)
               AND NOT (hj.HAB_JAE_YANG_ID IS NULL AND EXISTS (

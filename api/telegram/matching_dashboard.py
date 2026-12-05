@@ -68,9 +68,10 @@ def _fetch_rows(client, team_id):
                  AND x.MATCHED_AT >= TRUNC(SYSDATE) AND x.MATCHED_AT < TRUNC(SYSDATE) + INTERVAL '5' DAY
             )"""
     else:
-        # 2차 이상 진행 중(결과 전)인 사람은 등록이 30일 넘었어도 계속 보임 — 2차는 날짜가 멀어도 띄움(2026-11-25 사용자 요청)
+        # 진행 중(결과 전) 매칭이 있는 사람은 등록이 30일 넘었어도 계속 보임 — 2차(2026-11-25)에 더해
+        # 1차가 밀려 30일을 넘긴 사람도 사라져서(홍유찬, 2026-12-05) 차수 상관없이
         scope_clause = """AND (s.CREATED_AT >= SYSTIMESTAMP - INTERVAL '30' DAY OR EXISTS (
-              SELECT 1 FROM SARANG_MATCH_HISTORIES x WHERE x.SARANG_ID = s.SARANG_ID AND x.RESULT IS NULL AND x.MATCH_DEGREE >= 2))"""
+              SELECT 1 FROM SARANG_MATCH_HISTORIES x WHERE x.SARANG_ID = s.SARANG_ID AND x.RESULT IS NULL))"""
     return client.query(
         f"""SELECT s.SARANG_ID, smh.MATCH_ID, smh.MATCH_DEGREE, smh.ATTEMPT_COUNT,
                   TO_CHAR(smh.MATCHED_AT, 'YYYY-MM-DD') AS MT_DATE,
