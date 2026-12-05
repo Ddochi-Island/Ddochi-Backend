@@ -143,11 +143,11 @@ def send_teacher_urgent(client):
 
 
 def refresh_teacher_urgent(client):
-    """교사·날짜·결과 입력 때 — 오늘 올린 목록을 그 자리에서 고침(교사 정해진 사람은 바로 빠짐, 2026-11-28).
-    새로 들어온 사람은 카드도 바로 올리고 목록은 새 메시지로 다시 올림."""
+    """교사·날짜·결과 입력 때 — 마지막으로 올린 목록을 그 자리에서 고침(교사 정해진 사람은 바로 빠짐, 2026-11-28).
+    자정~09시엔 전날 목록이라도 고침(2026-12-05). 새로 들어온 사람은 카드도 바로 올리고 목록은 새 메시지로 다시 올림."""
     cfg = load_team_config(client, TEAM_ID)
     chat_id, msg_id = cfg.get('teacherUrgentChatId'), cfg.get('lastTeacherUrgentMsgId')
-    if not chat_id or not msg_id or cfg.get('lastTeacherUrgentMsgDate') != timezone.localdate().isoformat():
+    if not chat_id or not msg_id:
         return {'skipped': True}
     rows, manual = _with_manual(cfg, chat_id, fetch_rows(client))
     posted = {**_posted_cards(cfg, chat_id), **manual}

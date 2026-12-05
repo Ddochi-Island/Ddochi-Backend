@@ -925,10 +925,10 @@ class TeacherUrgentSendTests(SimpleTestCase):
                     tu.refresh_teacher_urgent(MagicMock())
             self.assertEqual([c.args[0] for c in enq.call_args_list], ['sendMessage'])  # 카드만, 목록은 새 메시지로
             self.assertIn('https://t.me/c/3763878670/88', sf.call_args[0][3])
-            cfg['lastTeacherUrgentMsgDate'] = '2000-01-01'  # 전날 목록은 그대로 둠
+            cfg['lastTeacherUrgentMsgDate'] = '2000-01-01'  # 자정 뒤 전날 목록도 바로 고침
             enq.reset_mock()
             tu.refresh_teacher_urgent(MagicMock())
-            enq.assert_not_called()
+            self.assertEqual(enq.call_args[0][0], 'editMessageText')
 
     def test_list_send_omits_null_markup(self):
         from unittest.mock import MagicMock, patch
