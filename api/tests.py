@@ -797,6 +797,23 @@ class FinalReportTests(SimpleTestCase):
         ptc.assert_called_once_with(client, '수지역', {'finalReport': {'done': {'1': '황성빈'}}}, 'system')
         self.assertIn('1/⭕️', enq.call_args[0][1]['text'])
 
+    def test_last_press_posts_found_summary_once(self):
+        from api.telegram import final_report as fr
+        client = MagicMock()
+        client.query.side_effect = lambda sql, args=None: self.LEADERS if 'team_evangelist' in sql else [
+            {'region': '3', 'name': '박노윤', 'route': '인스타디엠', 'tool': '레터링'}, {'region': '3', 'name': '김철수', 'route': '큐알', 'tool': None}]
+        client.query_one.return_value = {'name': '이어진', 'telegram_id': '55'}
+        for done, sends in (({r: 'x' for r in '23456'}, 1), ({r: 'x' for r in '123456'}, 0), ({r: 'x' for r in '2345'}, 0)):
+            cfg = {'finalReport': {'date': '2026-12-02', 'done': done}}
+            with patch.object(fr, 'load_team_config', return_value=cfg), patch.object(fr, 'patch_team_config'), \
+                    patch.object(fr.tel_router_client, 'enqueue') as enq:
+                fr.handle_callback(client, '2026-12-02', -100, 7, '11')
+            msgs = [c.args[1]['text'] for c in enq.call_args_list if c.args[0] == 'sendMessage']
+            self.assertEqual(len(msgs), sends)
+            if msgs:
+                self.assertEqual(msgs[0], '오늘의 합찾수\n1/0\n2/0\n3/2(박노윤/인스타디엠/레터링, 김철수/큐알)\n4/0\n5/0\n6/0\n\n'
+                                          '<a href="tg://user?id=55">이어진</a>')
+
     def test_non_leader_or_old_message_rejected(self):
         from api.telegram import final_report as fr
         client = MagicMock()

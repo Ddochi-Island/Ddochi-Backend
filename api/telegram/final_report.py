@@ -9,6 +9,7 @@ from django.utils import timezone
 from api.telegram import tel_router_client
 from api.telegram.callback_hmac import sign_callback_data
 from api.telegram.team_config import load_team_config, patch_team_config
+from api.util.business_date import appr_at_sql
 
 logger = logging.getLogger('api.telegram.final_report')
 
@@ -76,6 +77,32 @@ def send_final_report(client):
     return {'sent': True, 'messageId': msg_id}
 
 
+SUMMARY_TAG_MEMBER_ID = '00380415-00068'  # 합찾수 보고에 태그할 사람 — 이어진(2026-12-07 사용자 지정)
+
+
+def build_found_summary(client, day):
+    """오늘의 합찾수 — 그날 재가된 건(23시부터 다음날)을 '지역/수(섭외자/경로/도구, ...)'로. 지역 기준은 '오늘의 추수' 재가와 같음(찾은 사람 소속)."""
+    rows = client.query(
+        f"""SELECT mah.REGION_CODE AS REGION, spi.NAME, hj.ROUTE, hj.TOOL
+              FROM SARANG s
+              JOIN SARANG_PERSONAL_INFO spi ON spi.PERSONAL_INFO_ID = s.PERSONAL_INFO_ID
+              JOIN MEMBER_AFFILIATION_HISTORIES mah
+                ON mah.MEMBER_ID = COALESCE((SELECT x.INTRODUCER_MEMBER_ID FROM SARANG_INFLOW_DETAILS x WHERE x.SARANG_ID = s.SARANG_ID), s.INFLOW_MEMBER_ID) AND mah.IS_CURRENT = 1
+              LEFT JOIN SARANG_HAB_JAE_YANG hj ON hj.SARANG_ID = s.SARANG_ID AND hj.IS_ACTIVE = 1
+             WHERE EXISTS (SELECT 1 FROM SARANG_ACTIVITY_LOGS al WHERE al.SARANG_ID = s.SARANG_ID AND al.EVENT_TYPE = '재가처리'
+                            AND TRUNC(CAST({appr_at_sql('al.CREATED_AT')} AT TIME ZONE 'Asia/Seoul' AS DATE)) = TO_DATE(:1, 'YYYY-MM-DD'))
+             ORDER BY spi.NAME""", [day])
+    by_region = {}
+    for r in rows:
+        by_region.setdefault(str(r['region']), []).append('/'.join(html.escape(v) for v in (r['name'], r['route'], r['tool']) if v))
+    tag = client.query_one("SELECT NAME, TELEGRAM_ID FROM MEMBERS WHERE MEMBER_ID = :1", [SUMMARY_TAG_MEMBER_ID])
+    lines = ['오늘의 합찾수']
+    for reg in REGIONS:
+        people = by_region.get(reg, [])
+        lines.append(f"{reg}/{len(people)}" + (f"({', '.join(people)})" if people else ''))
+    return '\n'.join(lines + (['', _tag(tag)] if tag else []))
+
+
 URGENT_TIMES = ('22:20', '22:25')
 
 
@@ -109,10 +136,13 @@ def handle_callback(client, key, chat_id, message_id, telegram_id):
     if not me:
         return {'toast': '⚠️ 전도팀장만 누를 수 있어(또치에 텔레그램 연결이 안 돼 있으면 안 눌려)'}
     region = str(me['region'])
-    done = {**(state.get('done') or {}), region: me['name']}
-    if region not in (state.get('done') or {}):
+    first_press = region not in (state.get('done') or {})
+    if first_press:
         patch_team_config(client, TEAM_ID, {'finalReport': {'done': {region: me['name']}}}, 'system')
-    markup = None if all(r in done for r in _regions(leaders)) else _markup(chat_id, key)  # 다 끝나면 버튼 내림
+        state = load_team_config(client, TEAM_ID).get('finalReport') or {}  # 동시에 누른 다른 지역까지 보고 '모두 완료'를 판단
+    done = {**(state.get('done') or {}), region: me['name']}
+    all_done = all(r in done for r in _regions(leaders))
+    markup = None if all_done else _markup(chat_id, key)  # 다 끝나면 버튼 내림
     payload = {'chat_id': chat_id, 'message_id': message_id, 'text': build_text(leaders, done), 'parse_mode': 'HTML'}
     if markup:
         payload['reply_markup'] = markup
@@ -120,4 +150,9 @@ def handle_callback(client, key, chat_id, message_id, telegram_id):
         tel_router_client.enqueue('editMessageText', payload)
     except Exception:
         logger.warning('[final_report] edit failed', exc_info=True)
+    if first_press and all_done:  # 마지막 지역이 누른 순간 한 번만
+        try:
+            tel_router_client.enqueue('sendMessage', {'chat_id': chat_id, 'text': build_found_summary(client, state['date']), 'parse_mode': 'HTML'})
+        except Exception:
+            logger.warning('[final_report] summary failed', exc_info=True)
     return {'toast': f'⭕️ {region}지역 최종보고 완료!'}
