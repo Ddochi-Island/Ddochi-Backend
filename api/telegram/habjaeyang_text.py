@@ -59,8 +59,10 @@ def parse(text, today=None):
     hj['guide'], hj['tmName'] = guide.strip(), tm.strip()
     m = re.match(r'^([^(]+?)\s*(?:\((.+?)\))?$', raw.get('pathTool', ''))
     hj['path'], hj['tool'] = (m.group(1).strip(), (m.group(2) or '').strip()) if m else ('', '')
-    m = re.match(r'^(.+?)\s*\(\s*([남여])\s*/\s*(\d+)\s*\)', raw.get('nameGA', ''))
-    hj['subName'], hj['gender'], hj['age'] = (m.groups() if m else (raw.get('nameGA', '').strip(), '', ''))
+    # '김철민(남/22)' 말고도 '(남, 22살)'·'(22/남)'·'김철민 / 남 / 22'처럼 적어서 이름 뒤에서 성별·나이를 각각 찾음(2026-12-07)
+    name, rest = re.match(r'^\s*([^\s(/,（]*)(.*)$', raw.get('nameGA', ''), re.S).groups()
+    gender, age = re.search(r'[남여]', rest), re.search(r'(?<!\d)\d{2}(?!\d|\s*년)', rest)
+    hj['subName'], hj['gender'], hj['age'] = name, gender.group() if gender else '', age.group() if age else ''
     live = raw.get('live', '')
     hj['nearSt'] = live.split('\n')[0].strip()
     hj['gwacheonMin'], hj['gwacheonTransfer'] = _travel(live, '과천')

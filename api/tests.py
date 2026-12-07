@@ -1011,6 +1011,11 @@ class HabjaeyangTextParseTests(SimpleTestCase):
         self.assertEqual((hj['gwacheonMin'], hj['centerMin'], hj['centerTransfer']), ('', '65분', '2회'))
         self.assertEqual(hj['sch'], '화목 -13시이후 일정 없음\n금-하루종일 괜찮음')
         self.assertEqual((hj['plan'], hj['centerEnv'], hj['drug'], hj['mental']), ('X', 'O', 'X', 'X'))
+        for v in ('김철민(남/22)', '김철민 (남/22살)', '김철민(남, 22)', '김철민 / 남 / 22', '김철민(22/남)', '김철민 남자 22'):
+            p = parse('/h\n• 이름(성별/나이) : ' + v)
+            self.assertEqual((p['subName'], p['gender'], p['age']), ('김철민', '남', '22'), v)
+        p = parse('/h\n• 이름(성별/나이) : 김여남')
+        self.assertEqual((p['subName'], p['gender'], p['age']), ('김여남', '', ''))
         # 12월에 1월 매칭을 적으면 내년
         self.assertEqual(parse(self.SAMPLE.replace('11.30', '1.5'), today=datetime.date(2026, 12, 20))['mtDate'], '2027-01-05')
 
