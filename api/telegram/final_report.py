@@ -100,7 +100,7 @@ def build_found_summary(client, day):
     for reg in REGIONS:
         people = by_region.get(reg, [])
         lines.append(f"{reg}/{len(people)}" + (f"({', '.join(people)})" if people else ''))
-    return '\n'.join(lines + (['', f'{_tag(tag)}님, 모든 지역 최종보고가 끝나서 오늘의 합찾수 전해드려요! 📋', '전도팀장님들 오늘도 정말 고생 많으셨어요 🧡'] if tag else []))
+    return '\n'.join(lines + (['', f"{_tag({**tag, 'name': '어진 전서님'})}, 모든 지역 최종보고가 끝나서 오늘의 합찾수 전해드려요! 📋", '전도팀장님들 오늘도 정말 고생 많으셨어요 🧡'] if tag else []))
 
 
 URGENT_TIMES = ('22:20', '22:25')

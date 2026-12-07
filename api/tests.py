@@ -812,7 +812,7 @@ class FinalReportTests(SimpleTestCase):
             self.assertEqual(len(msgs), sends)
             if msgs:
                 self.assertEqual(msgs[0], '오늘의 합찾수\n1/0\n2/0\n3/2(박노윤/인스타디엠/레터링, 김철수/큐알)\n4/0\n5/0\n6/0\n\n'
-                                          '<a href="tg://user?id=55">이어진</a>님, 모든 지역 최종보고가 끝나서 오늘의 합찾수 전해드려요! 📋\n'
+                                          '<a href="tg://user?id=55">어진 전서님</a>, 모든 지역 최종보고가 끝나서 오늘의 합찾수 전해드려요! 📋\n'
                                           '전도팀장님들 오늘도 정말 고생 많으셨어요 🧡')
 
     def test_non_leader_or_old_message_rejected(self):
