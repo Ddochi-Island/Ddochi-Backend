@@ -832,6 +832,15 @@ class FinalReportTests(SimpleTestCase):
 
 
 class MatchingExtraChatTests(SimpleTestCase):
+    def test_teacher_urgent_refreshed_before_boards(self):
+        from api.telegram import matching_dashboard as md
+        calls = []
+        with patch('api.telegram.teacher_urgent.refresh_teacher_urgent', side_effect=lambda c: calls.append('urgent')), \
+                patch.object(md, 'team_for_sarang', return_value='4'), \
+                patch.object(md, 'refresh_matching_dashboard', side_effect=lambda c, t, **k: calls.append(t)):
+            md.refresh_matching_dashboard_for_sarang(MagicMock(), 'S')
+        self.assertEqual(calls, ['urgent', '4', '수지역'])
+
     def test_all_regions_board_also_goes_to_previous_chat(self):
         from unittest.mock import MagicMock, patch
         from api.telegram import matching_dashboard as md

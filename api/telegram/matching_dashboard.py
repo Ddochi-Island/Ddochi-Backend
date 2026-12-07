@@ -321,6 +321,11 @@ def team_for_sarang(client, sarang_id):
 def refresh_matching_dashboard_for_sarang(client, sarang_id):
     """호출부가 team_id를 모를 때 쓰는 편의 함수 — 결과입력/재가/날짜수정 같은
     sarang_id 단위 이벤트 훅에서 바로 부를 수 있게 INFLOW_MEMBER_ID로 team을 resolve."""
+    try:  # 교사 급구 목록도 — 교사가 정해지면 바로 빠지게(2026-11-28). 현황판은 텔레그램 응답을 기다려 느려서 급구를 맨 먼저(2026-12-07)
+        from api.telegram.teacher_urgent import refresh_teacher_urgent
+        refresh_teacher_urgent(client)
+    except Exception:
+        logger.warning('[matching_dashboard] 교사 급구 refresh failed', exc_info=True)
     team_id = team_for_sarang(client, sarang_id)
     if not team_id:
         return {'skipped': True, 'reason': 'team_missing'}
@@ -330,9 +335,4 @@ def refresh_matching_dashboard_for_sarang(client, sarang_id):
         refresh_matching_dashboard(client, _ALL_REGIONS_TEAM_ID, allow_create=False)
     except Exception:
         logger.warning('[matching_dashboard] 수지역 refresh failed', exc_info=True)
-    try:  # 교사 급구 목록도 — 교사가 정해지면 바로 빠지게(2026-11-28)
-        from api.telegram.teacher_urgent import refresh_teacher_urgent
-        refresh_teacher_urgent(client)
-    except Exception:
-        logger.warning('[matching_dashboard] 교사 급구 refresh failed', exc_info=True)
     return result
