@@ -1,4 +1,5 @@
-# 교사 급구 — 오늘~3일 뒤 매칭 중 교사가 안 정해진 건을 "N지역 성별 N살 N시 장소 MBTI" 목록으로(2026-11-26)
+# 교사 급구 — 오늘~3일 뒤 매칭 중 교사가 안 정해진 건을 "N지역 김0민 성별 N살 N시 장소 MBTI" 목록으로(2026-11-26)
+import html
 import logging
 import datetime
 import time
@@ -22,12 +23,13 @@ def fetch_rows(client):
     """교사 미정(합재양 교사·타지역 교사 둘 다 비어 있음)이고 결과 전인 매칭 시도 중 만남일이 오늘~3일 뒤인 것."""
     marks = ', '.join(f"'{c}'" for c in _REVOLUTION_CODES)
     return client.query(
-        f"""SELECT s.SARANG_ID, s.GENDER, s.AGE, s.MBTI, mah.REGION_CODE AS REGION,
+        f"""SELECT s.SARANG_ID, spi.NAME, s.GENDER, s.AGE, s.MBTI, mah.REGION_CODE AS REGION,
                   TO_CHAR(smh.MATCHED_AT, 'YYYY-MM-DD') AS MT_DATE, TO_CHAR(smh.MATCHED_AT, 'HH24:MI') AS MT_TIME,
                   smh.MATCH_LOCATION, hj.TELEGRAM_MSG_ID,
                   CASE WHEN EXISTS (SELECT 1 FROM MEMBER_POSITION_MAPPINGS p WHERE p.MEMBER_ID = hj.GUIDE_MEMBER_ID
                                      AND p.POSITION_CODE IN ({marks})) THEN 1 ELSE 0 END AS REVOLUTION
              FROM SARANG s
+             JOIN SARANG_PERSONAL_INFO spi ON spi.PERSONAL_INFO_ID = s.PERSONAL_INFO_ID
              JOIN SARANG_HAB_JAE_YANG hj ON hj.SARANG_ID = s.SARANG_ID AND hj.IS_ACTIVE = 1 AND hj.APPROVAL_STATUS = 'approved'
              JOIN SARANG_MATCH_HISTORIES smh ON smh.SARANG_ID = s.SARANG_ID AND smh.RESULT IS NULL
              JOIN MEMBER_AFFILIATION_HISTORIES mah ON mah.MEMBER_ID = hj.GUIDE_MEMBER_ID AND mah.IS_CURRENT = 1
@@ -48,11 +50,17 @@ def _with_manual(cfg, chat_id, rows):
     return rows, {r['sarang_id']: r['msg_id'] for r in manual}
 
 
+def _mask(name):
+    """가운데를 0으로 — 김철민 → 김0민, 남궁철민 → 남00민, 두 글자는 김0."""
+    n = (name or '').strip()
+    return html.escape(n if len(n) < 2 else n[0] + '0' if len(n) == 2 else n[0] + '0' * (len(n) - 2) + n[-1])
+
+
 def _line(r):
     from api.views.erp import _norm_place  # erp가 views 쪽이라 호출 때 가져옴
     t = r['mt_time'] or ''
     when = f'{int(t[:2])}시' if t.endswith(':00') else t
-    parts = [f"{r['region']}지역", r['gender'] or '', f"{r['age']}살" if r['age'] else '', when,
+    parts = [f"{r['region']}지역", _mask(r.get('name')), r['gender'] or '', f"{r['age']}살" if r['age'] else '', when,
              _norm_place(r['match_location'].split('(')[0]) if r['match_location'] else '', (r['mbti'] or '').upper()]
     return ('🔫' if str(r['revolution']) == '1' else '') + ' '.join(p for p in parts if p)
 

@@ -632,6 +632,9 @@ class TeacherUrgentTests(SimpleTestCase):
         text = build_text([r(), r(sarang_id='B', mt_time='13:30', revolution='1', match_location='사당(페니힐스)')], {'A': 'https://t.me/c/1/2'})
         self.assertIn('■ 11/26(목)\n3지역 여 20살 16시 사당 ENFJ\nhttps://t.me/c/1/2', text)
         self.assertIn('🔫3지역 여 20살 13:30 사당 ENFJ', text)
+        self.assertIn('3지역 김0민 여 20살', build_text([r(name='김철민')]))
+        from api.telegram.teacher_urgent import _mask
+        self.assertEqual([_mask(n) for n in ('김민', '남궁철민', '', None)], ['김0', '남00민', '', ''])
 
 
 class ReopenLastResultTests(SimpleTestCase):

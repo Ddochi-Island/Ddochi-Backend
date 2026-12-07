@@ -118,7 +118,7 @@ def handle(client, text, chat_id, msg_id, reply_to_id=None):
     if hj['mtDate'] < today:
         return '⚠️ 매칭 날짜가 이미 지났어'
 
-    entry = {'region': guide['region'], 'revolution': guide['revolution'], 'gender': hj['gender'], 'age': hj['age'],
+    entry = {'region': guide['region'], 'revolution': guide['revolution'], 'name': hj['subName'], 'gender': hj['gender'], 'age': hj['age'],
              'mbti': hj['mbti'], 'mt_date': hj['mtDate'], 'mt_time': hj['mtTime'], 'match_location': hj['mtPlace'],
              'chat_id': str(chat_id)}
     patch_team_config(client, TEAM_ID, {'teacherUrgentManual': {**stale, str(msg_id): entry}}, 'system')
