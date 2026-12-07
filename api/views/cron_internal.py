@@ -459,3 +459,14 @@ def send_final_report_reminder_view(request, *args, **kwargs):
         return JsonResponse({'error': 'unauthorized'}, status=401)
     from api.telegram.final_report import send_final_report_reminder
     return JsonResponse({'success': True, 'result': send_final_report_reminder(DataRouterClient())})
+
+
+@csrf_exempt
+def resend_deferred_requests_view(request, *args, **kwargs):
+    """00시 — 전도팀장 취합방에서 [미루기] 누른 재가 요청 다시 올림."""
+    if request.method not in ['POST']:
+        return JsonResponse({"error": "method_not_allowed"}, status=405)
+    if not check_internal_auth(request):
+        return JsonResponse({'error': 'unauthorized'}, status=401)
+    from api.telegram.final_report_gate import resend_deferred
+    return JsonResponse({'success': True, 'result': resend_deferred(DataRouterClient())})

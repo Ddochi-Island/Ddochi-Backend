@@ -80,11 +80,11 @@ def _sarang_name(client, sarang_id):
     return row['name'] if row else None
 
 
-def _markup(chat_id, rid):
+def _markup(chat_id, rid, can_defer=True):
     secret = settings.TG_CALLBACK_HMAC_SECRET
     btn = lambda text, code: {'text': text, 'callback_data': (sign_callback_data(secret, ACTION, f'{rid}.{code}', chat_id)
                                                               if secret else f'{ACTION}|{rid}.{code}')}
-    return {'inline_keyboard': [[btn('✅ 재가', 'a'), btn('🚫 반려', 'r')]]}
+    return {'inline_keyboard': [[btn('✅ 재가', 'a')] + ([btn('⏰ 미루기', 'd')] if can_defer else [])]}
 
 
 def _request_text(region, requester, target, label):
@@ -98,11 +98,17 @@ def hold(client, region, requester, sarang_id, label, kind, payload):
     chat_id = _locked_chat(client, region)
     if not chat_id:
         return
+    body = json.dumps({**payload, 'sarangId': sarang_id}, ensure_ascii=False)
+    # 같은 요청을 연달아 누른 것 — 반려가 없어 중복을 버릴 수 없으므로 다시 안 올림(2026-12-07)
+    if any(r['payload'] == body for r in client.query(
+            """SELECT PAYLOAD FROM FINAL_REPORT_REQUESTS WHERE REQUESTER = :1 AND LABEL = :2
+                 AND STATUS IN ('pending', 'running', 'deferred') AND CREATED_AT > SYSTIMESTAMP - INTERVAL '2' HOUR""", [requester, label])):
+        raise ApprovalPending(PENDING_MSG)
     rid = uuid.uuid4().hex[:12].upper()
     client.exec(
         """INSERT INTO FINAL_REPORT_REQUESTS (REQ_ID, REGION_CODE, REQUESTER, LABEL, KIND, PAYLOAD)
            VALUES (:1, :2, :3, :4, :5, :6)""",
-        [rid, str(region or '?'), requester, label, kind, json.dumps({**payload, 'sarangId': sarang_id}, ensure_ascii=False)])
+        [rid, str(region or '?'), requester, label, kind, body])
     tel_router_client.enqueue('sendMessage', {
         'chat_id': chat_id, 'text': _request_text(region, requester, _sarang_name(client, sarang_id), label),
         'parse_mode': 'HTML', 'reply_markup': _markup(chat_id, rid)})
@@ -179,12 +185,38 @@ def _replay(client, kind, payload):
         _replaying.reset(token)
 
 
+def resend_deferred(client):
+    """자정 — [미루기] 누른 요청을 [재가] 버튼만 달아 취합방에 다시 올림(2026-12-07)."""
+    chat_id = load_team_config(client, TEAM_ID).get('finalReportChatId')
+    if not chat_id:
+        return {'skipped': True, 'reason': 'no_chat_id'}
+    sent = 0
+    for req in client.query("SELECT * FROM FINAL_REPORT_REQUESTS WHERE STATUS = 'deferred' ORDER BY CREATED_AT"):
+        try:
+            target = _sarang_name(client, json.loads(req['payload']).get('sarangId'))
+            res = tel_router_client.enqueue('sendMessage', {
+                'chat_id': chat_id, 'parse_mode': 'HTML', 'reply_markup': _markup(chat_id, req['req_id'], can_defer=False),
+                'text': '⏰ 미뤄둔 요청이에요\n' + _request_text(req['region_code'], req['requester'], target, req['label'])},
+                await_result=True, timeout=60)
+        except Exception:
+            logger.warning('[final_report_gate] resend failed', exc_info=True)
+            continue
+        if res.get('ok'):  # 실패하면 deferred로 남아 다음 자정에 다시
+            client.exec("UPDATE FINAL_REPORT_REQUESTS SET STATUS = 'pending' WHERE REQ_ID = :1 AND STATUS = 'deferred'", [req['req_id']])
+            sent += 1
+        else:
+            logger.warning('[final_report_gate] resend rejected: %s', res.get('description'))
+    return {'sent': sent}
+
+
 def handle_callback(client, args, chat_id, message_id, telegram_id):
-    """취합방 [재가]/[반려] — 방 안 누구나. 재가면 저장한 요청을 실행."""
+    """취합방 [재가]/[미루기] — 방 안 누구나. 재가면 저장한 요청을 실행, 미루기면 자정에 다시 올림. r(반려)은 예전 메시지 버튼용."""
     rid, _, code = str(args or '').partition('.')
     req = client.query_one("SELECT * FROM FINAL_REPORT_REQUESTS WHERE REQ_ID = :1", [rid])
-    if not req or code not in ('a', 'r'):
+    if not req or code not in ('a', 'd', 'r'):
         return {'toast': '⚠️ 요청을 찾을 수 없어'}
+    if req['status'] == 'deferred':
+        return {'toast': '미뤄둔 요청이야. 자정에 다시 올라와'}
     if req['status'] != 'pending':
         return {'toast': '이미 처리된 요청이야'}
     # 두 사람이 동시에 눌러도 한 번만 — pending일 때만 잡음
@@ -194,6 +226,8 @@ def handle_callback(client, args, chat_id, message_id, telegram_id):
     if code == 'a':
         ok, err = _replay(client, req['kind'], json.loads(req['payload']))
         status, tail = ('approved', f'✅ {decider}님이 재가 — 반영 완료') if ok else ('failed', f'⚠️ 재가했지만 반영 실패: {err}')
+    elif code == 'd':
+        status, tail = 'deferred', f'⏰ {decider}님이 미룸 — 자정에 다시 올라와요'
     else:
         status, tail = 'rejected', f'🚫 {decider}님이 반려'
     client.exec("UPDATE FINAL_REPORT_REQUESTS SET STATUS = :1, DECIDED_BY = :2, DECIDED_AT = SYSTIMESTAMP WHERE REQ_ID = :3",

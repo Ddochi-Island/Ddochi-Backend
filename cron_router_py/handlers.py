@@ -63,4 +63,5 @@ register('sendSproutBoard', make_main_cron_handler('sendSproutBoard', '/internal
 register('sendTeacherUrgent', make_main_cron_handler('sendTeacherUrgent', '/internal/cron/send-teacher-urgent'))
 register('sendFinalReport', make_main_cron_handler('sendFinalReport', '/internal/cron/send-final-report'))
 register('sendFinalReportReminder', make_main_cron_handler('sendFinalReportReminder', '/internal/cron/send-final-report-reminder'))
+register('resendDeferredRequests', make_main_cron_handler('resendDeferredRequests', '/internal/cron/resend-deferred-requests'))
 register('sendRegionShedDashboards', make_main_cron_handler('sendRegionShedDashboards', '/internal/cron/send-region-shed-dashboards'))

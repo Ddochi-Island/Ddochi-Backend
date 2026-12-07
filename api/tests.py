@@ -1154,6 +1154,31 @@ class FinalReportGateTests(SimpleTestCase):
         res, client, enq = run('r')
         self.assertEqual(len(calls), 1)
         self.assertEqual(client.exec.call_args[0][1][0], 'rejected')
+        res, client, enq = run('d')
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(client.exec.call_args[0][1][0], 'deferred')
+        self.assertNotIn('reply_markup', enq.call_args[0][1])
+
+    def test_deferred_resent_with_approve_only(self):
+        from api.telegram import final_report_gate as g
+        client = MagicMock()
+        client.query.return_value = [{'req_id': r, 'region_code': '3', 'requester': '이바다', 'label': '합재양 제출', 'payload': '{}'}
+                                     for r in ('R1', 'R2')]
+        with patch.object(g, 'load_team_config', return_value=self._cfg({})), \
+                patch.object(g.tel_router_client, 'enqueue', side_effect=[{'ok': False}, {'ok': True}]) as enq:
+            self.assertEqual(g.resend_deferred(client), {'sent': 1})
+        self.assertEqual([b['text'] for b in enq.call_args[0][1]['reply_markup']['inline_keyboard'][0]], ['✅ 재가'])
+        self.assertEqual([c.args[1] for c in client.exec.call_args_list], [['R2']])  # 실패한 R1은 다음 자정에 다시
+
+    def test_same_open_request_not_posted_twice(self):
+        from api.telegram import final_report_gate as g
+        client = MagicMock()
+        client.query.return_value = [{'payload': json.dumps({'view': 'v', 'sarangId': None})}]
+        with patch.object(g, '_locked_chat', return_value='-100'), patch.object(g.tel_router_client, 'enqueue') as enq:
+            with self.assertRaises(g.ApprovalPending):
+                g.hold(client, '3', '이바다', None, '합재양 제출', 'web', {'view': 'v'})
+        enq.assert_not_called()
+        client.exec.assert_not_called()
 
     def test_telegram_result_button_holds(self):
         from api.telegram import final_report_gate as g, match_result_input as mri
