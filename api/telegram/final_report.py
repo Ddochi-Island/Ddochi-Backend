@@ -1,4 +1,4 @@
-# 전도팀장 최종보고 — 매일 21:30 전도팀장 취합방에 지역별 현황 + [최종 완료]·[시트 완료] 버튼, 누른 칸은 ⭕️(2026-12-02, 시트 칸 2026-12-09)
+# 전도팀장 최종보고 — 매일 21:30 전도팀장 취합방에 지역별 완료 현황 + [완료] 버튼, 누른 전도팀장 지역은 ⭕️(2026-12-02)
 import html
 import logging
 import uuid
@@ -43,28 +43,18 @@ def _tag(r):
     return f'<a href="tg://user?id={r["telegram_id"]}">{name}</a>' if r.get('telegram_id') else name
 
 
-def build_text(leaders, done, sheet):
-    """'지역/최종/시트' — 끝난 칸은 ⭕️, 안 끝난 칸은 전도팀장 태그."""
+def build_text(leaders, done):
     lines = ['최종보고 완료']
     for reg in _regions(leaders):
-        tags = ', '.join(_tag(r) for r in leaders.get(reg, [])) or '-'
-        lines.append('/'.join([reg] + ['⭕️' if reg in col else tags for col in (done, sheet)]))
+        lines.append(f"{reg}/{'⭕️' if reg in done else (', '.join(_tag(r) for r in leaders.get(reg, [])) or '-')}")
     return '\n'.join(lines)
 
 
-SHEET_SUFFIX = '.s'  # [시트 완료] 버튼은 키 뒤에 붙여 구분
-
-
-def _all(col, leaders):
-    return all(r in col for r in _regions(leaders))
-
-
-def _markup(chat_id, key, final=True, sheet=True):
-    """모든 지역이 끝난 버튼은 뺌, 둘 다 끝나면 None. key = 이번 발송 회차(날짜.랜덤) — 같은 날 먼저 보낸 테스트 메시지 버튼은 안 먹게."""
+def _markup(chat_id, key):
+    """key = 이번 발송 회차(날짜.랜덤) — 같은 날 먼저 보낸 테스트 메시지 버튼은 안 먹게."""
     secret = settings.TG_CALLBACK_HMAC_SECRET
-    btn = lambda text, args: {'text': text, 'callback_data': sign_callback_data(secret, ACTION, args, chat_id) if secret else f'{ACTION}|{args}'}
-    row = ([btn('✅ 최종 완료', key)] if final else []) + ([btn('📄 시트 완료', key + SHEET_SUFFIX)] if sheet else [])
-    return {'inline_keyboard': [row]} if row else None
+    data = sign_callback_data(secret, ACTION, key, chat_id) if secret else f'{ACTION}|{key}'
+    return {'inline_keyboard': [[{'text': '✅ 완료', 'callback_data': data}]]}
 
 
 def send_final_report(client):
@@ -75,7 +65,7 @@ def send_final_report(client):
     day = timezone.localdate().isoformat()
     key = f'{day}.{uuid.uuid4().hex[:6]}'
     res = tel_router_client.enqueue('sendMessage', {
-        'chat_id': chat_id, 'text': build_text(_leaders(client, cfg), {}, {}), 'parse_mode': 'HTML',
+        'chat_id': chat_id, 'text': build_text(_leaders(client, cfg), {}), 'parse_mode': 'HTML',
         'reply_markup': _markup(chat_id, key)}, await_result=True)
     msg_id = (res.get('result') or {}).get('message_id') if res.get('ok') else None
     if not msg_id:
@@ -83,7 +73,7 @@ def send_final_report(client):
         return {'sent': False}
     # done은 통째로 비움(null) 뒤 새 날짜 — 어제 완료가 남지 않게
     patch_team_config(client, TEAM_ID, {'finalReport': None}, 'system')
-    patch_team_config(client, TEAM_ID, {'finalReport': {'date': day, 'key': key, 'msgId': msg_id, 'done': {}, 'sheet': {}}}, 'system')
+    patch_team_config(client, TEAM_ID, {'finalReport': {'date': day, 'key': key, 'msgId': msg_id, 'done': {}}}, 'system')
     return {'sent': True, 'messageId': msg_id}
 
 
@@ -124,21 +114,18 @@ def send_final_report_reminder(client, now=None):
     day = now.date().isoformat()
     if not chat_id or state.get('date') != day:
         return {'skipped': True, 'reason': 'no_report_today'}
-    leaders, done, sheet = _leaders(client, cfg), state.get('done') or {}, state.get('sheet') or {}
-    markup = _markup(chat_id, state.get('key') or day, not _all(done, leaders), not _all(sheet, leaders))
-    if not markup:
+    leaders, done = _leaders(client, cfg), state.get('done') or {}
+    if all(r in done for r in _regions(leaders)):
         return {'skipped': True, 'reason': 'all_done'}
     head = '🚨🚨곧 수정 불가로 마감됩니다' if now.strftime('%H:%M') in URGENT_TIMES else '⏰ 아직 최종보고 안 한 지역이 있어요'
     res = tel_router_client.enqueue('sendMessage', {
-        'chat_id': chat_id, 'text': head + '\n' + build_text(leaders, done, sheet), 'parse_mode': 'HTML',
-        'reply_markup': markup}, await_result=True)
+        'chat_id': chat_id, 'text': head + '\n' + build_text(leaders, done), 'parse_mode': 'HTML',
+        'reply_markup': _markup(chat_id, state.get('key') or day)}, await_result=True)
     return {'sent': bool(res.get('ok'))}
 
 
 def handle_callback(client, key, chat_id, message_id, telegram_id):
-    """[최종 완료]·[시트 완료] — 누른 사람이 전도팀장이면 그 지역의 해당 칸을 ⭕️로 바꿔 누른 메시지를 수정(이번 회차 첫 보고·독촉 어느 것이든)."""
-    field, label = ('sheet', '시트') if key.endswith(SHEET_SUFFIX) else ('done', '최종보고')
-    key = key.removesuffix(SHEET_SUFFIX)
+    """[완료] — 누른 사람이 전도팀장이면 그 지역을 ⭕️로 바꿔 누른 메시지를 수정(이번 회차 첫 보고·독촉 어느 것이든)."""
     cfg = load_team_config(client, TEAM_ID)
     state = cfg.get('finalReport') or {}
     if not state or (state.get('key') or state.get('date')) != key:
@@ -149,24 +136,23 @@ def handle_callback(client, key, chat_id, message_id, telegram_id):
     if not me:
         return {'toast': '⚠️ 전도팀장만 누를 수 있어(또치에 텔레그램 연결이 안 돼 있으면 안 눌려)'}
     region = str(me['region'])
-    first_press = region not in (state.get(field) or {})
+    first_press = region not in (state.get('done') or {})
     if first_press:
-        patch_team_config(client, TEAM_ID, {'finalReport': {field: {region: me['name']}}}, 'system')
+        patch_team_config(client, TEAM_ID, {'finalReport': {'done': {region: me['name']}}}, 'system')
         state = load_team_config(client, TEAM_ID).get('finalReport') or {}  # 동시에 누른 다른 지역까지 보고 '모두 완료'를 판단
-    cols = {f: dict(state.get(f) or {}) for f in ('done', 'sheet')}
-    cols[field][region] = me['name']
-    all_done = _all(cols['done'], leaders)
-    markup = _markup(chat_id, key, not all_done, not _all(cols['sheet'], leaders))
-    payload = {'chat_id': chat_id, 'message_id': message_id, 'text': build_text(leaders, cols['done'], cols['sheet']), 'parse_mode': 'HTML'}
+    done = {**(state.get('done') or {}), region: me['name']}
+    all_done = all(r in done for r in _regions(leaders))
+    markup = None if all_done else _markup(chat_id, key)  # 다 끝나면 버튼 내림
+    payload = {'chat_id': chat_id, 'message_id': message_id, 'text': build_text(leaders, done), 'parse_mode': 'HTML'}
     if markup:
         payload['reply_markup'] = markup
     try:
         tel_router_client.enqueue('editMessageText', payload)
     except Exception:
         logger.warning('[final_report] edit failed', exc_info=True)
-    if field == 'done' and first_press and all_done:  # 마지막 지역이 [최종 완료]를 누른 순간 한 번만(시트와 무관)
+    if first_press and all_done:  # 마지막 지역이 누른 순간 한 번만
         try:
             tel_router_client.enqueue('sendMessage', {'chat_id': chat_id, 'text': build_found_summary(client, state['date']), 'parse_mode': 'HTML'})
         except Exception:
             logger.warning('[final_report] summary failed', exc_info=True)
-    return {'toast': f'⭕️ {region}지역 {label} 완료!'}
+    return {'toast': f'⭕️ {region}지역 최종보고 완료!'}

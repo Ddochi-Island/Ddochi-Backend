@@ -785,9 +785,9 @@ class FinalReportTests(SimpleTestCase):
         from api.telegram.final_report import build_text, _leaders
         client = MagicMock()
         client.query.return_value = self.LEADERS
-        text = build_text(_leaders(client), {'1': '황성빈'}, {})
-        self.assertTrue(text.startswith('최종보고 완료\n1/⭕️/<a href="tg://user?id=11">황성빈</a>\n2/유은솔/유은솔\n3/-/-'))
-        self.assertIn('<a href="tg://user?id=11">황성빈</a>', build_text(_leaders(client), {}, {}))
+        text = build_text(_leaders(client), {'1': '황성빈'})
+        self.assertTrue(text.startswith('최종보고 완료\n1/⭕️\n2/유은솔\n3/-'))
+        self.assertIn('<a href="tg://user?id=11">황성빈</a>', build_text(_leaders(client), {}))
 
     def test_leader_press_marks_region(self):
         from api.telegram import final_report as fr
@@ -799,18 +799,6 @@ class FinalReportTests(SimpleTestCase):
             self.assertIn('1지역', fr.handle_callback(client, '2026-12-02', -100, 7, '11')['toast'])
         ptc.assert_called_once_with(client, '수지역', {'finalReport': {'done': {'1': '황성빈'}}}, 'system')
         self.assertIn('1/⭕️', enq.call_args[0][1]['text'])
-
-    def test_sheet_button_marks_only_sheet(self):
-        from api.telegram import final_report as fr
-        client = MagicMock()
-        client.query.return_value = self.LEADERS
-        cfg = {'finalReport': {'date': '2026-12-02', 'key': '2026-12-02.abc123', 'done': {r: 'x' for r in '123456'}, 'sheet': {}}}
-        with patch.object(fr, 'load_team_config', return_value=cfg), patch.object(fr, 'patch_team_config') as ptc, \
-                patch.object(fr.tel_router_client, 'enqueue') as enq:
-            self.assertIn('1지역 시트 완료', fr.handle_callback(client, '2026-12-02.abc123.s', -100, 7, '11')['toast'])
-        ptc.assert_called_once_with(client, '수지역', {'finalReport': {'sheet': {'1': '황성빈'}}}, 'system')
-        enq.assert_called_once()  # 시트 완료로는 합찾수 보고가 안 올라감
-        self.assertIn('1/⭕️/⭕️\n2/⭕️/유은솔', enq.call_args[0][1]['text'])
 
     def test_last_press_posts_found_summary_once(self):
         from api.telegram import final_report as fr
@@ -857,7 +845,7 @@ class FinalReportTests(SimpleTestCase):
         client.query.return_value = self.LEADERS
         cfg = {'finalReportExtra': {'7': {'name': '김재민', 'telegram_id': '77'}},
                'finalReport': {'date': '2026-12-02', 'msgId': 7, 'done': {}}}
-        self.assertTrue(fr.build_text(fr._leaders(client, cfg), {}, {}).endswith('/<a href="tg://user?id=77">김재민</a>'))
+        self.assertTrue(fr.build_text(fr._leaders(client, cfg), {}).endswith('7/<a href="tg://user?id=77">김재민</a>'))
         with patch.object(fr, 'load_team_config', return_value=cfg), patch.object(fr, 'patch_team_config'), \
                 patch.object(fr.tel_router_client, 'enqueue') as enq:
             self.assertIn('7지역', fr.handle_callback(client, '2026-12-02', -100, 7, '77')['toast'])
@@ -1094,13 +1082,13 @@ class ErpFirstMeetTests(SimpleTestCase):
 class FinalReportReminderTests(SimpleTestCase):
     LEADERS = [{'region': '1', 'name': '황성빈', 'telegram_id': '11'}, {'region': '2', 'name': '유은솔', 'telegram_id': '22'}]
 
-    def _run(self, hhmm, done, sheet=None):
+    def _run(self, hhmm, done):
         import datetime
         from api.telegram import final_report as fr
         client = MagicMock()
         client.query.return_value = self.LEADERS
         now = timezone.make_aware(datetime.datetime(2026, 12, 3, *map(int, hhmm.split(':'))))
-        cfg = {'finalReportChatId': '-100', 'finalReport': {'date': '2026-12-03', 'msgId': 1, 'done': done, 'sheet': sheet or {}}}
+        cfg = {'finalReportChatId': '-100', 'finalReport': {'date': '2026-12-03', 'msgId': 1, 'done': done}}
         with patch.object(fr, 'load_team_config', return_value=cfg), \
                 patch.object(fr.tel_router_client, 'enqueue', return_value={'ok': True}) as enq:
             res = fr.send_final_report_reminder(client, now)
@@ -1115,14 +1103,8 @@ class FinalReportReminderTests(SimpleTestCase):
         _, enq = self._run('22:20', {})
         self.assertTrue(enq.call_args[0][1]['text'].startswith('🚨🚨곧 수정 불가로 마감됩니다'))
 
-    def test_keeps_reminding_until_sheet_done(self):
-        res, enq = self._run('22:00', {r: 'x' for r in '123456'}, {'1': '황성빈'})
-        self.assertTrue(res['sent'])
-        self.assertIn('1/⭕️/⭕️\n2/⭕️/<a', enq.call_args[0][1]['text'])
-        self.assertEqual([b['text'] for b in enq.call_args[0][1]['reply_markup']['inline_keyboard'][0]], ['📄 시트 완료'])
-
     def test_skips_when_all_regions_done(self):
-        res, enq = self._run('22:00', {r: 'x' for r in '123456'}, {r: 'x' for r in '123456'})
+        res, enq = self._run('22:00', {r: 'x' for r in '123456'})
         self.assertEqual(res['reason'], 'all_done')
         enq.assert_not_called()
 
