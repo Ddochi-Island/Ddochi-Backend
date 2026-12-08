@@ -396,13 +396,13 @@ def send_teacher_urgent_view(request, *args, **kwargs):
 
 @csrf_exempt
 def send_final_report_view(request, *args, **kwargs):
-    """매일 21:30 — 전도팀장 최종보고(수지역 finalReportChatId 방)."""
+    """매일 21:30 — 최종보고 취합(전도팀장 finalReportChatId 방, 지역장 regionReportChatId 방)."""
     if request.method not in ['POST']:
         return JsonResponse({"error": "method_not_allowed"}, status=405)
     if not check_internal_auth(request):
         return JsonResponse({'error': 'unauthorized'}, status=401)
-    from api.telegram.final_report import send_final_report
-    return JsonResponse({'success': True, 'result': send_final_report(DataRouterClient())})
+    from api.telegram.final_report import for_each_kind, send_final_report
+    return JsonResponse({'success': True, 'result': for_each_kind(DataRouterClient(), send_final_report)})
 
 
 @csrf_exempt
@@ -452,13 +452,13 @@ def send_region_shed_dashboards(request, *args, **kwargs):
 
 @csrf_exempt
 def send_final_report_reminder_view(request, *args, **kwargs):
-    """21:50~22:30 5분마다 — 전도팀장 최종보고 미완료 지역 독촉."""
+    """21:50~22:30 5분마다 — 최종보고 취합(전도팀장·지역장) 미완료 지역 독촉."""
     if request.method not in ['POST']:
         return JsonResponse({"error": "method_not_allowed"}, status=405)
     if not check_internal_auth(request):
         return JsonResponse({'error': 'unauthorized'}, status=401)
-    from api.telegram.final_report import send_final_report_reminder
-    return JsonResponse({'success': True, 'result': send_final_report_reminder(DataRouterClient())})
+    from api.telegram.final_report import for_each_kind, send_final_report_reminder
+    return JsonResponse({'success': True, 'result': for_each_kind(DataRouterClient(), send_final_report_reminder)})
 
 
 @csrf_exempt

@@ -42,6 +42,7 @@ CHANNEL_DEFS = {
     'teacherUrgent':   {'field': 'teacherUrgentChatId', 'label': '교사 급구', 'lastMsgIdField': 'lastTeacherUrgentMsgId'},
     # 전도팀장 최종보고(매일 21:30) — 수지역 탭에서만 연결(2026-12-02)
     'finalReport':     {'field': 'finalReportChatId', 'label': '전도팀장 최종보고'},
+    'regionReport':    {'field': 'regionReportChatId', 'label': '지역장 최종보고'},  # 최종·시트 두 칸(2026-12-09)
 }
 
 

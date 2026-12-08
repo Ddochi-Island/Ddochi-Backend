@@ -800,10 +800,35 @@ class FinalReportTests(SimpleTestCase):
         ptc.assert_called_once_with(client, '수지역', {'finalReport': {'done': {'1': '황성빈'}}}, 'system')
         self.assertIn('1/⭕️', enq.call_args[0][1]['text'])
 
+    def test_region_lead_report_has_final_and_sheet(self):
+        from api.telegram import final_report as fr
+        client = MagicMock()
+        client.query.return_value = self.LEADERS
+        every = {r: 'x' for r in '123456'}
+        cfg = {'regionReportChatId': '-200', 'regionReport': {'date': '2026-12-02', 'key': '2026-12-02.abc123', 'done': {**every}, 'sheet': {}}}
+        with patch.object(fr, 'load_team_config', return_value=cfg), patch.object(fr, 'patch_team_config') as ptc, \
+                patch.object(fr.tel_router_client, 'enqueue', return_value={'ok': True, 'result': {'message_id': 5}}) as enq:
+            res = fr.handle_callback(client, '2026-12-02.abc123.s', -200, 7, '11', fr.REGION_LEAD)
+            self.assertIn('1지역 시트 완료', res['toast'])
+            ptc.assert_called_once_with(client, '수지역', {'regionReport': {'sheet': {'1': '황성빈'}}}, 'system')
+            enq.assert_called_once()  # 합찾수 보고는 전도팀장 방에만
+            sent = enq.call_args[0][1]
+            self.assertIn('1/⭕️/⭕️\n2/⭕️/유은솔', sent['text'])
+            self.assertEqual([b['text'] for b in sent['reply_markup']['inline_keyboard'][0]], ['📄 시트 완료'])
+            self.assertIn('지역장만', fr.handle_callback(client, '2026-12-02.abc123', -200, 7, '99', fr.REGION_LEAD)['toast'])
+            # 전도팀장 방이 연결 안 돼 있어도 지역장 방은 발송
+            out = fr.for_each_kind(client, fr.send_final_report)
+            self.assertTrue(out['finalReport']['skipped'] and out['regionReport']['sent'])
+            self.assertEqual([b['text'] for b in enq.call_args[0][1]['reply_markup']['inline_keyboard'][0]], ['✅ 최종 완료', '📄 시트 완료'])
+            self.assertEqual(client.query.call_args[0][1], ['team_lead'])
+            cfg['regionReport']['sheet'] = every
+            now = timezone.make_aware(timezone.datetime(2026, 12, 2, 22, 0))
+            self.assertEqual(fr.send_final_report_reminder(client, now, fr.REGION_LEAD)['reason'], 'all_done')
+
     def test_last_press_posts_found_summary_once(self):
         from api.telegram import final_report as fr
         client = MagicMock()
-        client.query.side_effect = lambda sql, args=None: self.LEADERS if 'team_evangelist' in sql else [
+        client.query.side_effect = lambda sql, args=None: self.LEADERS if 'POSITION_CODE' in sql else [
             {'region': '3', 'name': '박노윤', 'route': '인스타디엠', 'tool': '레터링'}, {'region': '3', 'name': '김철수', 'route': '큐알', 'tool': None}]
         client.query_one.return_value = {'name': '이어진', 'telegram_id': '55'}
         for done, sends in (({r: 'x' for r in '23456'}, 1), ({r: 'x' for r in '123456'}, 0), ({r: 'x' for r in '2345'}, 0)):

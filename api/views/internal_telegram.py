@@ -15,7 +15,7 @@ from api.telegram import habjaeyang_text, match_result_input
 from api.telegram.name_lookup import find_open_matches
 from api.telegram.shed_union_dashboards import refresh_shed_tm, refresh_shed_unified, shed_groups_for_sarang
 from api.telegram.team_stats import refresh_team_stats_for_sarang
-from api.telegram import final_report_gate
+from api.telegram import final_report, final_report_gate
 from api.views.assets import _cancel_habjaeyang_approval, _member_id_by_name, _set_habjaeyang_approval, _toggle_hj_field
 
 HJ_SHORT = {'r': 'reply', 'w': 'window', 'a': 'approve', 'n': 'noop', 'u': 'unapprove'}
@@ -269,9 +269,8 @@ def telegram_callback(request, *args, **kwargs):
     if action == match_result_input.ACTION:  # 매칭 결과 버튼(/r_)
         return JsonResponse(match_result_input.handle_callback(
             client, args_str, chat_id, message_id, lambda c, sid: _resolve_actor(c, telegram_id, sid), telegram_id))
-    if action == 'fr':  # 전도팀장 최종보고 [완료]
-        from api.telegram.final_report import handle_callback as final_report_callback
-        return JsonResponse(final_report_callback(client, args_str, chat_id, message_id, telegram_id))
+    if action in final_report.KINDS:  # 최종보고 취합 — 전도팀장 [완료], 지역장 [최종 완료]·[시트 완료]
+        return JsonResponse(final_report.handle_callback(client, args_str, chat_id, message_id, telegram_id, final_report.KINDS[action]))
     if action == final_report_gate.ACTION:  # 최종보고 뒤 수정 재가 [재가]/[반려]
         return JsonResponse(final_report_gate.handle_callback(client, args_str, chat_id, message_id, telegram_id))
     if action != 'hj':
