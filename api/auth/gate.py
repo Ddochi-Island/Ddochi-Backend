@@ -31,6 +31,14 @@ def require_jwt(view_func):
     return wrapper
 
 
+# 다른 지역을 겸직해서 그 지역도 매칭 화면·일일보고에서 같이 보는 사람(당분간) — 2026-12-10 김호현(1지역 지역부전서)이 3지역 겸직
+EXTRA_REGIONS = {'00401228-01278': ('3',)}
+
+
+def viewer_regions(sabun, own):
+    return [own, *EXTRA_REGIONS.get(sabun, ())]
+
+
 def get_author_context(sabun):
     """assets.js:681 getAuthorContext 포팅 — 없으면 sabun/'0'/'0' 폴백.
     members 재설계 후: TEAM_ID/AREA_ID는 MEMBER_AFFILIATION_HISTORIES.IS_CURRENT=1 에서 조회."""

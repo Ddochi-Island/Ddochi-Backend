@@ -15,7 +15,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
-from api.auth.gate import get_author_context, require_jwt
+from api.auth.gate import get_author_context, require_jwt, viewer_regions
 from api.clients.data_router import DataRouterClient, DataRouterError
 from api.telegram.final_report_gate import gated
 from api.telegram.habjaeyang import PRIOR_HJ_COLS, _build_text as _build_hj_text, _fetch as _fetch_hj, prior_hj_label, send_habjaeyang_to_telegram
@@ -176,7 +176,8 @@ def get_assets(request, *args, **kwargs):
     sabun = request.user['sabun']
     client = DataRouterClient()
     ctx = get_author_context(sabun)
-    team_id = ctx['team_id']
+    regions = viewer_regions(sabun, ctx['team_id'])
+    in_regions = ', '.join(f':{i + 1}' for i in range(len(regions)))
 
     rows = client.query(
         f"""SELECT s.SARANG_ID, s.STAGE, s.AGE, s.GENDER, s.MBTI, s.CREATED_AT,
@@ -210,7 +211,7 @@ def get_assets(request, *args, **kwargs):
                       ROW_NUMBER() OVER (PARTITION BY SARANG_ID ORDER BY CREATED_AT DESC) AS RN
                  FROM TM_LOGS WHERE RESULT = 'MEET_FIX'
              ) mf ON mf.SARANG_ID = s.SARANG_ID AND mf.RN = 1
-            WHERE mah.REGION_CODE = :1
+            WHERE mah.REGION_CODE IN ({in_regions})
               AND s.STAGE NOT IN ('유입', '티엠')
               AND s.DELETED_AT IS NULL
               -- 진행 중(결과 전) 매칭이 있으면 30일 넘어도 보임 — 밀려서 30일 넘긴 사람이 사라져서(2026-12-05, 매칭 현황판과 같게)
@@ -228,7 +229,7 @@ def get_assets(request, *args, **kwargs):
                        AND NOT EXISTS (SELECT 1 FROM SARANG_MATCH_HISTORIES mx WHERE mx.SARANG_ID = s.SARANG_ID))
             ORDER BY s.CREATED_AT DESC
             FETCH FIRST 1000 ROWS ONLY""",
-        [team_id],
+        regions,
     )
 
     sarang_ids = [r['sarang_id'] for r in rows]
@@ -415,10 +416,11 @@ def get_matching_history(request, *args, **kwargs):
     sabun = request.user['sabun']
     client = DataRouterClient()
     ctx = get_author_context(sabun)
-    team_id = ctx['team_id']
+    regions = viewer_regions(sabun, ctx['team_id'])
+    n = len(regions)
 
     rows = client.query(
-        """SELECT smh.MATCH_ID, s.SARANG_ID,
+        f"""SELECT smh.MATCH_ID, s.SARANG_ID,
                   TO_CHAR(smh.MATCHED_AT, 'YYYY-MM-DD') AS MT_DATE,
                   TO_CHAR(smh.MATCHED_AT, 'HH24:MI') AS MT_TIME,
                   smh.MATCH_LOCATION, smh.RESULT, mrc.LABEL AS RESULT_LABEL, msrc.LABEL AS SUB_REASON_LABEL,
@@ -438,16 +440,16 @@ def get_matching_history(request, *args, **kwargs):
              LEFT JOIN MEMBERS tcm ON tcm.MEMBER_ID = hj.TEACHER_MEMBER_ID
              LEFT JOIN MATCH_RESULT_CODES mrc ON mrc.RESULT_CODE = smh.RESULT
              LEFT JOIN MATCH_SUB_REASON_CODES msrc ON msrc.RESULT_CODE = smh.RESULT AND msrc.SUB_CODE = smh.SUB_REASON
-            WHERE mah.REGION_CODE = :1
+            WHERE mah.REGION_CODE IN ({', '.join(f':{i + 1}' for i in range(n))})
               -- LAG()는 팀/날짜로 좁히기 전, 그 사람의 전체 매칭 이력을 봐야 정확함
               -- (직전 시도가 조회 범위 밖 날짜일 수 있어서) — 그래서 WHERE가 아니라
               -- 윈도우 함수 자체는 전체를 보고, 결과 필터링만 날짜로 함.
               AND smh.SARANG_ID IN (
                 SELECT SARANG_ID FROM SARANG_MATCH_HISTORIES
-                 WHERE MATCHED_AT >= TO_DATE(:2, 'YYYY-MM-DD') AND MATCHED_AT < TO_DATE(:3, 'YYYY-MM-DD') + 1
+                 WHERE MATCHED_AT >= TO_DATE(:{n + 1}, 'YYYY-MM-DD') AND MATCHED_AT < TO_DATE(:{n + 2}, 'YYYY-MM-DD') + 1
               )
             ORDER BY s.SARANG_ID, smh.MATCH_DEGREE, smh.ATTEMPT_COUNT""",
-        [team_id, start_date, end_date],
+        [*regions, start_date, end_date],
     )
     # 위 서브쿼리는 "이 사람이 이 기간에 매칭 이력이 있는지"만 걸러서 SARANG_ID
     # 단위로 전체 이력을 가져옴 — LAG()가 정확해지는 대신, 화면에 낼 땐 실제

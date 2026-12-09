@@ -8,7 +8,7 @@ import logging
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
-from api.auth.gate import get_author_context, require_jwt
+from api.auth.gate import get_author_context, require_jwt, viewer_regions
 from api.clients.data_router import DataRouterClient, DataRouterError
 from api.util.business_date import get_business_date
 from api.views.assets import _member_id_by_name
@@ -97,7 +97,7 @@ def _can_proxy(client, sabun, member_id):
         return False
     t = client.query_one(
         "SELECT REGION_CODE, DISTRICT_CODE FROM MEMBER_AFFILIATION_HISTORIES WHERE MEMBER_ID = :1 AND IS_CURRENT = 1", [member_id])
-    if not t or t['region_code'] != region:
+    if not t or t['region_code'] not in (viewer_regions(sabun, region) if scope == 'region' else [region]):
         return False
     return scope == 'region' or t['district_code'] == district
 
@@ -117,14 +117,15 @@ def daily_report_list_names(request, *args, **kwargs):
     client = DataRouterClient()
     sabun = request.user['sabun']
     scope, region, district = _proxy_scope(client, sabun)
-    if scope == 'region':
-        in_scope, scope_args = 'mah.REGION_CODE = :3', [region]
+    if scope == 'region':  # 겸직 지역(EXTRA_REGIONS)도 같이 — 그 지역 사람은 구역을 "3-1"처럼 지역까지 붙여 줌
+        scope_args = viewer_regions(sabun, region)
+        in_scope = f"mah.REGION_CODE IN ({', '.join(f':{i + 3}' for i in range(len(scope_args)))})"
     elif scope == 'district':
         in_scope, scope_args = 'mah.REGION_CODE = :3 AND mah.DISTRICT_CODE = :4', [region, district]
     else:
         in_scope, scope_args = '1 = 0', []
     rows = client.query(
-        f"""SELECT m.NAME, mah.DISTRICT_CODE AS DISTRICT, MAX(dr.IS_FINAL) AS IS_FINAL, COUNT(dr.MEMBER_ID) AS REPORTED,
+        f"""SELECT m.NAME, mah.REGION_CODE AS REGION, mah.DISTRICT_CODE AS DISTRICT, MAX(dr.IS_FINAL) AS IS_FINAL, COUNT(dr.MEMBER_ID) AS REPORTED,
                   MAX(dr.ACTIVITY) AS ACTIVITY,
                   MAX(CASE WHEN m.MEMBER_ID = :1 OR EXISTS (SELECT 1 FROM MEMBER_POSITION_MAPPINGS pm
                            WHERE pm.MEMBER_ID = m.MEMBER_ID AND pm.POSITION_CODE <> 'general') THEN 1 ELSE 0 END) AS FIXED,
@@ -135,11 +136,14 @@ def daily_report_list_names(request, *args, **kwargs):
              LEFT JOIN DAILY_REPORTS dr ON dr.MEMBER_ID = m.MEMBER_ID AND dr.REPORT_DATE = TO_DATE(:2, 'YYYY-MM-DD')
             WHERE m.DELETED_AT IS NULL
               AND ((m.STATUS = 'ACTIVE' AND {in_scope}) OR m.MEMBER_ID = :{len(scope_args) + 3})  -- 바인드는 나온 순서대로 번호
-            GROUP BY m.NAME, mah.DISTRICT_CODE
+            GROUP BY m.NAME, mah.REGION_CODE, mah.DISTRICT_CODE
             ORDER BY m.NAME""",
         [sabun, date_key, *scope_args, sabun],
     )
     act = lambda r: _ACTIVITY_CODE_TO_KO.get(r['activity'], '') if r['activity'] else ''
+    for r in rows:
+        if region and r['region'] != region and r['district']:
+            r['district'] = f"{r['region']}-{r['district']}"
     names = [{'name': r['name'], 'district': r['district'],
               'status': 'final' if r['is_final'] == '1' else ('submitted' if r['reported'] != '0' else 'none'),
               'activity': act(r), 'alwaysFace': r['always_face'] == '1'}
