@@ -1221,6 +1221,14 @@ class FinalReportGateTests(SimpleTestCase):
         self.assertEqual([b['text'] for b in enq.call_args[0][1]['reply_markup']['inline_keyboard'][0]], ['✅ 재가'])
         self.assertEqual([c.args[1] for c in client.exec.call_args_list], [['R2']])  # 실패한 R1은 다음 자정에 다시
 
+    def test_new_habjaeyang_request_shows_form_name(self):
+        from api.telegram import final_report_gate as g
+        client = MagicMock()
+        client.query_one.return_value = None
+        payload = {'view': 'submit_habjaeyang_new', 'body': {'data': {'habjaeyang': {'subName': '민승연'}}}, 'sarangId': None}
+        self.assertEqual(g._sarang_name(client, payload), '민승연')
+        self.assertIsNone(g._sarang_name(client, {'fn': 'x', 'sarangId': None}))
+
     def test_same_open_request_not_posted_twice(self):
         from api.telegram import final_report_gate as g
         client = MagicMock()

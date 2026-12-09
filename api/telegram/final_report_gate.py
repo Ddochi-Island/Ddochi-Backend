@@ -73,11 +73,15 @@ def _member(client, where, val):
              WHERE m.{where} = :1 AND m.DELETED_AT IS NULL FETCH FIRST 1 ROWS ONLY""", [val]) if val else None
 
 
-def _sarang_name(client, sarang_id):
+def _sarang_name(client, payload):
+    """요청 대상 섭외자 이름 — 새 합재양 제출은 아직 SARANG이 없어서 폼의 이름(subName)으로(2026-12-10)."""
+    sarang_id = payload.get('sarangId')
     row = client.query_one(
         """SELECT spi.NAME FROM SARANG s JOIN SARANG_PERSONAL_INFO spi ON spi.PERSONAL_INFO_ID = s.PERSONAL_INFO_ID
             WHERE s.SARANG_ID = :1""", [sarang_id]) if sarang_id else None
-    return row['name'] if row else None
+    if row:
+        return row['name']
+    return ((((payload.get('body') or {}).get('data') or {}).get('habjaeyang') or {}).get('subName') or '').strip() or None
 
 
 def _markup(chat_id, rid, can_defer=True):
@@ -110,7 +114,7 @@ def hold(client, region, requester, sarang_id, label, kind, payload):
            VALUES (:1, :2, :3, :4, :5, :6)""",
         [rid, str(region or '?'), requester, label, kind, body])
     tel_router_client.enqueue('sendMessage', {
-        'chat_id': chat_id, 'text': _request_text(region, requester, _sarang_name(client, sarang_id), label),
+        'chat_id': chat_id, 'text': _request_text(region, requester, _sarang_name(client, json.loads(body)), label),
         'parse_mode': 'HTML', 'reply_markup': _markup(chat_id, rid)})
     raise ApprovalPending(PENDING_MSG)
 
@@ -193,7 +197,7 @@ def resend_deferred(client):
     sent = 0
     for req in client.query("SELECT * FROM FINAL_REPORT_REQUESTS WHERE STATUS = 'deferred' ORDER BY CREATED_AT"):
         try:
-            target = _sarang_name(client, json.loads(req['payload']).get('sarangId'))
+            target = _sarang_name(client, json.loads(req['payload']))
             res = tel_router_client.enqueue('sendMessage', {
                 'chat_id': chat_id, 'parse_mode': 'HTML', 'reply_markup': _markup(chat_id, req['req_id'], can_defer=False),
                 'text': '⏰ 미뤄둔 요청이에요\n' + _request_text(req['region_code'], req['requester'], target, req['label'])},
@@ -233,7 +237,7 @@ def handle_callback(client, args, chat_id, message_id, telegram_id):
     client.exec("UPDATE FINAL_REPORT_REQUESTS SET STATUS = :1, DECIDED_BY = :2, DECIDED_AT = SYSTIMESTAMP WHERE REQ_ID = :3",
                 [status, decider, rid])
     payload = json.loads(req['payload'])
-    text = _request_text(req['region_code'], req['requester'], _sarang_name(client, payload.get('sarangId')), req['label'])
+    text = _request_text(req['region_code'], req['requester'], _sarang_name(client, payload), req['label'])
     try:
         tel_router_client.enqueue('editMessageText', {'chat_id': chat_id, 'message_id': message_id, 'parse_mode': 'HTML',
                                                       'text': text.rsplit('\n', 1)[0] + '\n' + html.escape(tail)})
