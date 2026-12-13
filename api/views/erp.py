@@ -711,7 +711,7 @@ def _hap_date(hap_at):
 # 청년회장·청년회전도부장·청년회총무·수전총(수지역장·전도교관·지역총무)이 교사인 건은 교사 소속(지역/구역/반)을 인도자 소속으로
 # 셈 — 실적이 인도자 쪽에 잡히게. 이름은 그대로(2026-12-01 사용자 결정, 11/20의 인도·교사 이름 맞바꾸기는 뺌)
 _TEACHER_AS_GUIDE_CODES = ('youth_chair', 'youth_mission_head', 'youth_general_secretary', 'executive', 'region_lead',
-                           'region_general_secretary')
+                           'region_general_secretary', 'disp_special_forces_lead')
 _TEACHER_AS_GUIDE_SQL = ', '.join(f"'{c}'" for c in _TEACHER_AS_GUIDE_CODES)
 
 
