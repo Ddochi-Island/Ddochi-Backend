@@ -10,6 +10,7 @@ from django.utils import timezone
 from api.telegram import tel_router_client
 from api.telegram.dashboard_send import in_broadcast_window, send_fresh_dashboard
 from api.telegram.team_config import load_team_config, patch_team_config
+from api.util.business_date import KST_TODAY_SQL
 
 logger = logging.getLogger('api.telegram.matching_dashboard')
 
@@ -62,10 +63,10 @@ def _fetch_rows(client, team_id):
     region_clause = '' if is_all else 'AND mah.REGION_CODE = :1'
     args = [] if is_all else [team_id]
     if is_all:
-        scope_clause = """AND EXISTS (
+        scope_clause = f"""AND EXISTS (
               SELECT 1 FROM SARANG_MATCH_HISTORIES x
                WHERE x.SARANG_ID = s.SARANG_ID
-                 AND x.MATCHED_AT >= TRUNC(SYSDATE) AND x.MATCHED_AT < TRUNC(SYSDATE) + INTERVAL '5' DAY
+                 AND x.MATCHED_AT >= {KST_TODAY_SQL} AND x.MATCHED_AT < {KST_TODAY_SQL} + INTERVAL '5' DAY
             )"""
     else:
         # 진행 중(결과 전) 매칭이 있는 사람은 등록이 30일 넘었어도 계속 보임 — 2차(2026-11-25)에 더해

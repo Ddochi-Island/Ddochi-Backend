@@ -10,6 +10,7 @@ from api.telegram import tel_router_client
 from api.telegram.dashboard_send import send_fresh_dashboard
 from api.telegram.matching_dashboard import _fmt_md
 from api.telegram.team_config import load_team_config, patch_team_config
+from api.util.business_date import KST_TODAY_SQL
 
 logger = logging.getLogger('api.telegram.teacher_urgent')
 TEAM_ID = '수지역'  # 교사 급구 방은 수지역 설정의 teacherUrgentChatId(텔레그램 연결 창 수지역 탭)
@@ -34,7 +35,7 @@ def fetch_rows(client):
              JOIN SARANG_MATCH_HISTORIES smh ON smh.SARANG_ID = s.SARANG_ID AND smh.RESULT IS NULL
              JOIN MEMBER_AFFILIATION_HISTORIES mah ON mah.MEMBER_ID = hj.GUIDE_MEMBER_ID AND mah.IS_CURRENT = 1
             WHERE s.DELETED_AT IS NULL AND hj.TEACHER_MEMBER_ID IS NULL AND hj.TEACHER_NAME_OVERRIDE IS NULL
-              AND smh.MATCHED_AT >= TRUNC(SYSDATE) AND smh.MATCHED_AT < TRUNC(SYSDATE) + INTERVAL '4' DAY
+              AND smh.MATCHED_AT >= {KST_TODAY_SQL} AND smh.MATCHED_AT < {KST_TODAY_SQL} + INTERVAL '4' DAY
             ORDER BY smh.MATCHED_AT""",
         [],
     )

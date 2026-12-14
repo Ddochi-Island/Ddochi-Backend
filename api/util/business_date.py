@@ -14,6 +14,10 @@ BUSINESS_DAY_BOUNDARY_HOUR = 22  # KST
 APPROVAL_DAY_END_HOUR = 23
 
 
+# 한국 날짜 자정(DB 세션은 UTC라 TRUNC(SYSDATE)는 09시에야 바뀜). 만남 시각(MATCHED_AT)은 한국 시각이 +00:00으로 저장돼 있어 이 값과 바로 비교함(2026-12-15)
+KST_TODAY_SQL = "TRUNC(CAST(SYSTIMESTAMP AT TIME ZONE 'Asia/Seoul' AS DATE))"
+
+
 def appr_at_sql(col):
     """재가 시각 컬럼을 (24-23)시간 미룬 식 — 이 값의 KST 날짜가 '재가 날'. 23:30 재가 → 다음날."""
     return f"({col} + INTERVAL '{24 - APPROVAL_DAY_END_HOUR}' HOUR)"
