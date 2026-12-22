@@ -624,6 +624,39 @@ class MatchMetSplitTests(TelegramMatchResultTests):
         rmr.assert_called_once_with(None, self.ROW['sarang_id'], 'CANCEL', 'PERSONALITY_UNFIT')
 
 
+class GuideLeafTests(TelegramMatchResultTests):
+    """만남 진행 결과면 인도잎 투입 O/X를 받아 직전 만남 시도에 저장(2026-12-22)"""
+
+    def test_met_result_asks_leaf_cancel_does_not(self):
+        _, sent, _, _ = self._run('W')
+        self.assertIn('인도잎 투입했어?', sent[-1][1]['text'])
+        _, sent, _, _ = self._run('E1')  # 연락두절 — 취소라 안 물어봄
+        self.assertNotIn('인도잎', sent[-1][1]['text'])
+        _, sent, _, _ = self._run('E4n')  # 경계심(안 만남) — 취소
+        self.assertNotIn('인도잎', sent[-1][1]['text'])
+
+    def test_leaf_button_saves(self):
+        from api.telegram import match_result_input as m
+        last = {'sarang_id': 'S1', 'name': '홍길동', 'mt': '10/08 19:00', 'label': '상담연결'}
+        sent = []
+        with patch.object(m, '_last_result', return_value=last), \
+             patch.object(m.tel_router_client, 'enqueue', side_effect=lambda meth, p, **k: sent.append((meth, p))), \
+             patch('api.views.assets.set_guide_leaf', return_value=True) as sgl:
+            m.handle_callback(None, '36017851.L0', -100123, 7, lambda c, sid: 'actor')
+        sgl.assert_called_once_with(None, 'S1', False)
+        self.assertIn('인도잎 ❌ 미투입', sent[-1][1]['text'])
+
+    def test_set_guide_leaf_targets_latest_met_attempt(self):
+        from api.views.assets import set_guide_leaf
+        client = MagicMock()
+        client.query_one.return_value = {'match_id': 'M2'}
+        self.assertTrue(set_guide_leaf(client, 'S1', True))
+        self.assertIn("RESULT IN ('UNFIT', 'DROPOUT', 'SECOND_MEET', 'CONSULT_WIN')", client.query_one.call_args[0][0])
+        client.exec.assert_called_once_with('UPDATE SARANG_MATCH_HISTORIES SET GUIDE_LEAF_JOINED = :1 WHERE MATCH_ID = :2', [1, 'M2'])
+        client.query_one.return_value = None
+        self.assertFalse(set_guide_leaf(client, 'S1', False))
+
+
 class TeacherUrgentTests(SimpleTestCase):
     def test_line_format(self):
         from api.telegram.teacher_urgent import build_text

@@ -635,6 +635,7 @@ def update_match(request, *args, **kwargs):
         return JsonResponse({'success': False, 'message': str(e)}, status=400)
     if not ok:
         return JsonResponse({'success': False, 'message': '진행 중인 매칭 일정이 없어요'}, status=404)
+    _set_guide_leaf_from_body(client, sarang_id, result_val, data)
     return JsonResponse({'success': True, 'message': '결과가 입력됐어!'})
 
 
@@ -1228,6 +1229,27 @@ def record_match_result(client, sarang_id, result_val, sub_reason):
     return True
 
 
+def set_guide_leaf(client, sarang_id, joined):
+    """인도잎 투입 O/X(2026-12-22) — 가장 최근에 결과가 들어간 만남(⭕️) 시도에 기록. 웹 결과입력과 텔레그램 /r이 공유.
+    만남 결과가 없으면 False."""
+    row = client.query_one(
+        f"""SELECT MATCH_ID FROM SARANG_MATCH_HISTORIES WHERE SARANG_ID = :1 AND RESULT IN {_MET_RESULTS!r}
+             ORDER BY MATCH_DEGREE DESC, ATTEMPT_COUNT DESC FETCH FIRST 1 ROWS ONLY""",
+        [sarang_id],
+    )
+    if not row:
+        return False
+    client.exec("UPDATE SARANG_MATCH_HISTORIES SET GUIDE_LEAF_JOINED = :1 WHERE MATCH_ID = :2", [1 if joined else 0, row['match_id']])
+    return True
+
+
+def _set_guide_leaf_from_body(client, sarang_id, result_code, body):
+    """웹 결과입력이 guideLeaf(true/false)를 보냈고 만남 결과면 저장 — 안 보낸 옛 화면은 그대로."""
+    leaf = body.get('guideLeaf')
+    if leaf is not None and result_code in _MET_RESULTS:
+        set_guide_leaf(client, sarang_id, bool(leaf))
+
+
 def _reopen_match(client, sarang_id, row):
     """결과가 들어간 시도(row: match_id·d·n)를 결과 전으로 되돌리고, 그 결과로 생긴 다음 시도(결과 전)는 지움
     — 밀림이면 같은 차수 다음 시도, 2차만남이면 다음 차수. /r 결과 수정과 웹 로그 삭제가 공유."""
@@ -1357,6 +1379,8 @@ def postpone_meeting(request, *args, **kwargs):
         return JsonResponse({'success': False, 'message': str(e)}, status=400)
     if not ok:
         return JsonResponse({'success': False, 'message': '진행 중인 매칭 일정이 없어요'}, status=404)
+    if ok is True:
+        _set_guide_leaf_from_body(client, sarang_id, 'SECOND_MEET' if log_type == '2차만남' else 'DELAY', body)
     if ok == 'time':
         return JsonResponse({'success': True, 'message': '같은 날이라 밀림이 아니라 시간만 수정했어!'})
 

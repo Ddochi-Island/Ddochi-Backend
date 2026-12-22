@@ -112,6 +112,23 @@ def _last_result(client, short):
     return r
 
 
+_MET = ('UNFIT', 'DROPOUT', 'SECOND_MEET', 'CONSULT_WIN')  # 만남 진행 결과 — 인도잎 투입 O/X를 받음(2026-12-22)
+_LEAF_ASK = '\n\n인도잎 투입했어?'
+
+
+def _leaf_markup(chat_id, short):
+    return {'inline_keyboard': [[{'text': '⭕ 투입', 'callback_data': _cb(chat_id, short, 'L1')},
+                                 {'text': '❌ 미투입', 'callback_data': _cb(chat_id, short, 'L0')}]]}
+
+
+def _done(chat_id, message_id, short, text, result):
+    """결과 저장 완료 메시지 — 만남 진행 결과면 인도잎 투입 O/X 버튼을 붙임."""
+    if result in _MET:
+        _edit(chat_id, message_id, text + _LEAF_ASK, _leaf_markup(chat_id, short))
+    else:
+        _edit(chat_id, message_id, text)
+
+
 def _edit_button(chat_id, short, label):
     return [{'text': f'✏️ 직전 결과({label}) 수정', 'callback_data': _cb(chat_id, short, 'R')}]
 
@@ -160,6 +177,16 @@ def _handle_callback(client, args, chat_id, message_id, actor_resolver, telegram
     from api.telegram.final_report_gate import hold_fn
 
     short, _, code = str(args or '').partition('.')
+    if code in ('L1', 'L0'):  # 인도잎 투입 O/X — 결과가 이미 들어간 뒤라 열린 시도 대신 직전 결과로 찾음
+        from api.views.assets import set_guide_leaf
+        last = _last_result(client, short)
+        if not last or not set_guide_leaf(client, last['sarang_id'], code == 'L1'):
+            _edit(chat_id, message_id, '⚠️ 인도잎을 기록할 만남 결과가 없어')
+            return {'toast': '만남 결과가 없어'}
+        mark = '⭕ 투입' if code == 'L1' else '❌ 미투입'
+        _edit(chat_id, message_id, f"✅ {_head(last)}\n→ {html.escape(last['label'] or '-')} 입력 완료\n인도잎 {mark}",
+              _leaf_markup(chat_id, short))  # 잘못 눌렀으면 다시 고를 수 있게 버튼은 남김
+        return {'toast': f'인도잎 {mark} 저장'}
     if code == 'R':  # 직전 결과 수정 — 되돌리고 결과 버튼을 다시 보여줌
         last = _last_result(client, short)
         if not last:
@@ -184,7 +211,7 @@ def _handle_callback(client, args, chat_id, message_id, actor_resolver, telegram
     if code == 'W':
         hold_fn(client, row['sarang_id'], telegram_id, '매칭 결과 입력(상담연결)', 'record_match_result', [row['sarang_id'], 'CONSULT_WIN', None])
         record_match_result(client, row['sarang_id'], 'CONSULT_WIN', None)
-        _edit(chat_id, message_id, f'✅ {head}\n→ 상담연결 입력 완료')
+        _done(chat_id, message_id, short, f'✅ {head}\n→ 상담연결 입력 완료', 'CONSULT_WIN')
         return {'toast': '상담연결 입력 완료'}
 
     ending = re.fullmatch(r'E(\d+)([mn]?)', code)
@@ -201,7 +228,7 @@ def _handle_callback(client, args, chat_id, message_id, actor_resolver, telegram
         shown = label + {'m': '(만남)', 'n': '(안 만남)'}.get(ending[2], '')
         hold_fn(client, row['sarang_id'], telegram_id, f'매칭 결과 입력({shown})', 'record_match_result', [row['sarang_id'], result, sub])
         record_match_result(client, row['sarang_id'], result, sub)
-        _edit(chat_id, message_id, f'✅ {head}\n→ {shown} 입력 완료')
+        _done(chat_id, message_id, short, f'✅ {head}\n→ {shown} 입력 완료', result)
         return {'toast': f'{shown} 입력 완료'}
 
     if code in SUB_REASONS:  # 사유 고르기 — 13개 목록 전에 보낸 버튼(C/U/X)
@@ -220,7 +247,7 @@ def _handle_callback(client, args, chat_id, message_id, actor_resolver, telegram
         hold_fn(client, row['sarang_id'], telegram_id, f'매칭 결과 입력({label})', 'record_match_result',
                 [row['sarang_id'], _RESULT_BY_CODE[code[0]][1], sub])
         record_match_result(client, row['sarang_id'], _RESULT_BY_CODE[code[0]][1], sub)
-        _edit(chat_id, message_id, f'✅ {head}\n→ {label} 입력 완료')
+        _done(chat_id, message_id, short, f'✅ {head}\n→ {label} 입력 완료', _RESULT_BY_CODE[code[0]][1])
         return {'toast': f'{label} 입력 완료'}
 
     if code == 'D':  # 밀림 — 사유 먼저
@@ -247,7 +274,7 @@ def _handle_callback(client, args, chat_id, message_id, actor_resolver, telegram
         hold_fn(client, row['sarang_id'], telegram_id, f'{label} 입력(날짜 미정)', 'record_postpone',
                 [row['sarang_id'], POSTPONE[base], '미정', actor, '', sub_reason])
         record_postpone(client, row['sarang_id'], POSTPONE[base], '미정', actor, sub_reason=sub_reason)
-        _edit(chat_id, message_id, f'✅ {head}\n→ {label} (날짜 미정) 입력 완료')
+        _done(chat_id, message_id, short, f'✅ {head}\n→ {label} (날짜 미정) 입력 완료', _RESULT_BY_CODE[base][1])
         return {'toast': '입력 완료'}
 
     return {'toast': '⚠️ 알 수 없는 버튼'}
@@ -301,4 +328,7 @@ def handle_date_reply(client, short, kind, text, chat_id, reply_to, prompt_messa
     done = f"✅ {_head(row)}\n→ {label} ({when[5:].replace('-', '/')}) 입력 완료"
     if prompt_message_id:
         _edit(chat_id, prompt_message_id, done)
-    _send(chat_id, done, reply_to=reply_to)
+    if base == 'S':  # 2차만남 — 만남 진행이라 인도잎 투입 O/X도
+        _send(chat_id, done + _LEAF_ASK, _leaf_markup(chat_id, short.upper()), reply_to)
+    else:
+        _send(chat_id, done, reply_to=reply_to)
