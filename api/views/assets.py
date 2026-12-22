@@ -1043,7 +1043,8 @@ def _set_habjaeyang_approval(client, sarang_id, sabun, enum_val, reason=None):
     """합재양 재가/반려 처리 본체 — update_approval(앱 UI)과 텔레그램 인라인 버튼(🛡️ 재가)이 공유.
     반환: hj row가 없으면 None, 처리했으면 {'habJaeYangId': ...}."""
     hj = client.query_one(
-        "SELECT HAB_JAE_YANG_ID, HAS_REPLIED, IS_WINDOW_OPENED FROM SARANG_HAB_JAE_YANG WHERE SARANG_ID = :1 AND IS_ACTIVE = 1",
+        "SELECT HAB_JAE_YANG_ID, HAS_REPLIED, IS_WINDOW_OPENED, GUIDE_MEMBER_ID, ROUTE, TOOL "
+        "FROM SARANG_HAB_JAE_YANG WHERE SARANG_ID = :1 AND IS_ACTIVE = 1",
         [sarang_id],
     )
     if not hj:
