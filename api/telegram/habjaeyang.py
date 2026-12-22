@@ -71,7 +71,7 @@ def build_hj_keyboard(sarang_id, secret, chat_id, replied, window_opened, approv
 
     rows = [[
         {'text': '✅ 답장 💬' if replied else '💬 답장', 'callback_data': cb(HJ_SHORT['reply'])},
-        {'text': '✅ 창개설 🚪' if window_opened else '🚪 창개설', 'callback_data': cb(HJ_SHORT['window'])},
+        {'text': '✅ 전봇대 등록 🚪' if window_opened else '🚪 전봇대 등록', 'callback_data': cb(HJ_SHORT['window'])},
     ]]
 
     if approval_status == 'approved':

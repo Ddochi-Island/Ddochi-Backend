@@ -1132,7 +1132,7 @@ def update_approval(request, *args, **kwargs):
     if result is None:
         return JsonResponse({'success': False, 'message': '활성 합재양이 없어요'}, status=404)
     if result.get('blocked'):
-        return JsonResponse({'success': False, 'message': '답장과 창개설을 먼저 완료해야 재가할 수 있어요'}, status=400)
+        return JsonResponse({'success': False, 'message': '답장과 전봇대 등록을 먼저 완료해야 재가할 수 있어요'}, status=400)
 
     refresh_telegram_after_approval(client, sarang_id, enum_val == 'approved')
     return JsonResponse({'success': True, 'message': f'{status_ko} 처리 완료!'})

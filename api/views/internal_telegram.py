@@ -118,7 +118,7 @@ def _handle_hj(client, args, chat_id, message_id, telegram_id):
         if action == 'reply':
             toast = '✅ 답장 표시' if new_val else '⏪ 답장 해제'
         else:
-            toast = '✅ 창 개설' if new_val else '⏪ 창 해제'
+            toast = '✅ 전봇대 등록' if new_val else '⏪ 전봇대 등록 해제'
         return {'toast': toast}
 
     if action == 'approve':
@@ -131,7 +131,7 @@ def _handle_hj(client, args, chat_id, message_id, telegram_id):
         if result is None:
             return {'toast': '⚠️ 합재양 없음'}
         if result.get('blocked'):
-            return {'toast': '⚠️ 답장/창개설 먼저 해줘'}
+            return {'toast': '⚠️ 답장/전봇대 등록 먼저 해줘'}
         _refresh_after_approval(client, sarang_id, chat_id, message_id)
         return {'toast': '🎉 재가 완료!'}
 
