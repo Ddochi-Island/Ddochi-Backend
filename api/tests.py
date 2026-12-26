@@ -669,10 +669,14 @@ class MatchAlertsTests(SimpleTestCase):
         from api.telegram import match_alerts as m
         sent = []
         a, b, c = self._patches(m, sent)
+        client = MagicMock()
+        client.query.return_value = [{'member_id': '00360322-00097', 'name': '신예은', 'telegram_id': None},
+                                     {'member_id': '00380415-00068', 'name': '이어진', 'telegram_id': '111'}]
         with a, b, c:
-            m.notify_name_change(MagicMock(), 'S1', '김철수', '김철민', '홍길동')
-            m.notify_name_change(MagicMock(), 'S1', '김철민', '김철민', '홍길동')  # 안 바뀌면 안 보냄
+            m.notify_name_change(client, 'S1', '김철수', '김철민', '홍길동')
+            m.notify_name_change(client, 'S1', '김철민', '김철민', '홍길동')  # 안 바뀌면 안 보냄
         self.assertEqual(len(sent), 1)
+        self.assertIn('\n<a href="tg://user?id=111">이어진</a> 신예은', sent[0]['text'])  # 지정 순서, 미연결은 이름만
         self.assertEqual(sent[0]['chat_id'], '-100FR')
         self.assertIn('3지역 김철수 → <b>김철민</b>', sent[0]['text'])
         self.assertIn('수정: 홍길동', sent[0]['text'])
@@ -683,14 +687,14 @@ class MatchAlertsTests(SimpleTestCase):
         client.query.return_value = [{'sarang_id': 'a' * 24 + '36017851', 'name': '김철민', 'mt': '12/26 19:00'}]
         sent = []
         a, b, c = self._patches(m, sent)
-        with a, b, c:
+        with a, b, c, patch('api.telegram.final_report._leaders', return_value={'3': [{'name': '조하영', 'telegram_id': '333'}]}):
             self.assertEqual(m.send_result_reminders(client), {'sent': True, 'count': 1})
             client.query.return_value = []
             self.assertEqual(m.send_result_reminders(client)['count'], 0)
         sql = client.query.call_args[0][0]
         self.assertIn('- 120/1440', sql)
         self.assertIn('- 130/1440', sql)
-        self.assertIn('• 3지역 김철민 (12/26 19:00) /r_36017851', sent[0]['text'])
+        self.assertIn('• 3지역 김철민 (12/26 19:00) /r_36017851 <a href="tg://user?id=333">조하영</a>', sent[0]['text'])
         self.assertEqual(len(sent), 1)
 
     def test_reopen_notifies_before_clearing(self):
