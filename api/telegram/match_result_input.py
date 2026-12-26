@@ -193,7 +193,8 @@ def _handle_callback(client, args, chat_id, message_id, actor_resolver, telegram
             _edit(chat_id, message_id, '⚠️ 수정할 결과가 없어')
             return {'toast': '수정할 결과가 없어'}
         hold_fn(client, last['sarang_id'], telegram_id, '매칭 결과 수정', 'reopen_last_result', [last['sarang_id']])
-        reopen_last_result(client, last['sarang_id'])
+        from api.telegram.match_alerts import member_name
+        reopen_last_result(client, last['sarang_id'], member_name(client, telegram_id=telegram_id))
         row = _find_open(client, short)
         _edit(chat_id, message_id, _head(row) + f"\n✏️ {html.escape(last['label'] or '-')} 결과를 지웠어. 새 결과를 골라줘",
               _result_keyboard(chat_id, short))

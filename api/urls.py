@@ -324,6 +324,7 @@ internal_cron_urlpatterns = [
     path('update-shed-246-sched-dashboard', cron_internal.update_shed_246_sched_dashboard, name='cron_internal_update_shed_246_sched_dashboard'),
     path('send-sprout-board', cron_internal.send_sprout_board_view, name='cron_internal_send_sprout_board'),
     path('send-teacher-urgent', cron_internal.send_teacher_urgent_view, name='cron_internal_send_teacher_urgent'),
+    path('send-result-reminders', cron_internal.send_result_reminders_view, name='cron_internal_send_result_reminders'),
     path('send-final-report', cron_internal.send_final_report_view, name='cron_internal_send_final_report'),
     path('send-final-report-reminder', cron_internal.send_final_report_reminder_view, name='cron_internal_send_final_report_reminder'),
     path('resend-deferred-requests', cron_internal.resend_deferred_requests_view, name='cron_internal_resend_deferred_requests'),

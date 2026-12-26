@@ -19,6 +19,7 @@ from api.auth.gate import get_author_context, require_jwt, viewer_regions
 from api.clients.data_router import DataRouterClient, DataRouterError
 from api.telegram.final_report_gate import gated
 from api.telegram.habjaeyang import PRIOR_HJ_COLS, _build_text as _build_hj_text, _fetch as _fetch_hj, prior_hj_label, send_habjaeyang_to_telegram
+from api.telegram.match_alerts import member_name, notify_name_change, notify_result_edit
 from api.telegram.matching_dashboard import refresh_matching_dashboard_for_sarang
 from api.telegram.shed_union_dashboards import refresh_shed_sched, refresh_shed_tm, refresh_shed_unified, shed_groups_for_sarang
 from api.telegram.team_stats import refresh_team_stats_for_sarang
@@ -841,7 +842,7 @@ def delete_log(request, *args, **kwargs):
             return JsonResponse({'success': False, 'message': '로그를 찾을 수 없어요'}, status=404)
         if row['later'] != '0':
             return JsonResponse({'success': False, 'message': '뒤에 입력된 결과가 있어요. 가장 최근 결과부터 지워주세요'}, status=409)
-        _reopen_match(client, sarang_id, row)
+        _reopen_match(client, sarang_id, row, member_name(client, request.user['sabun']))
     else:
         affected = client.exec(
             "DELETE FROM SARANG_ACTIVITY_LOGS WHERE ACTIVITY_ID = :1 AND SARANG_ID = :2", [log_id, sarang_id]
@@ -975,11 +976,17 @@ def edit_match(request, *args, **kwargs):
         sub_name = parts[0].strip() if parts else ''
         guide_name = parts[1].strip() if len(parts) > 1 else ''
         if sub_name:
+            old = client.query_one(
+                """SELECT spi.NAME FROM SARANG s JOIN SARANG_PERSONAL_INFO spi ON spi.PERSONAL_INFO_ID = s.PERSONAL_INFO_ID
+                    WHERE s.SARANG_ID = :1""", [sarang_id],
+            )
             client.exec(
                 """UPDATE SARANG_PERSONAL_INFO SET NAME = :1
                     WHERE PERSONAL_INFO_ID = (SELECT PERSONAL_INFO_ID FROM SARANG WHERE SARANG_ID = :2)""",
                 [sub_name, sarang_id],
             )
+            # 전도팀장 취합방에 알림(2026-12-26)
+            notify_name_change(client, sarang_id, old and old['name'], sub_name, member_name(client, request.user['sabun']))
         elif guide_name:
             guide_id = _member_id_by_name(client, guide_name)
             if not guide_id:
@@ -1254,10 +1261,11 @@ def _set_guide_leaf_from_body(client, sarang_id, result_code, body):
         set_guide_leaf(client, sarang_id, bool(leaf))
 
 
-def _reopen_match(client, sarang_id, row):
+def _reopen_match(client, sarang_id, row, actor=None):
     """결과가 들어간 시도(row: match_id·d·n)를 결과 전으로 되돌리고, 그 결과로 생긴 다음 시도(결과 전)는 지움
     — 밀림이면 같은 차수 다음 시도, 2차만남이면 다음 차수. /r 결과 수정과 웹 로그 삭제가 공유."""
     d, n = int(row['d']), int(row['n'])
+    notify_result_edit(client, sarang_id, row['match_id'], actor)  # 전도팀장 취합방 알림(2026-12-26) — 지우기 전에 라벨을 읽음
     client.tx([
         {'sql': """DELETE FROM SARANG_MATCH_HISTORIES WHERE SARANG_ID = :1 AND RESULT IS NULL
                       AND (MATCH_DEGREE > :2 OR (MATCH_DEGREE = :3 AND ATTEMPT_COUNT > :4))""", 'args': [sarang_id, d, d, n]},
@@ -1266,7 +1274,7 @@ def _reopen_match(client, sarang_id, row):
     ])
 
 
-def reopen_last_result(client, sarang_id):
+def reopen_last_result(client, sarang_id, actor=None):
     """가장 최근에 입력된 결과를 되돌림(텔레그램 /r 결과 수정, 2026-11-27) — 그 결과로 생긴 다음 시도(밀림·2차만남, 아직 결과 전)는 지우고
     그 시도를 결과 전으로. 되돌린 결과 라벨, 결과가 없으면 None. 단계(매칭·상따)는 되돌리지 않음."""
     last = client.query_one(
@@ -1280,7 +1288,7 @@ def reopen_last_result(client, sarang_id):
     )
     if not last:
         return None
-    _reopen_match(client, sarang_id, last)
+    _reopen_match(client, sarang_id, last, actor)
     try:
         refresh_matching_dashboard_for_sarang(client, sarang_id)
     except Exception:

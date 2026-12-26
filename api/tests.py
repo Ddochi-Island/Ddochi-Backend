@@ -657,6 +657,50 @@ class GuideLeafTests(TelegramMatchResultTests):
         self.assertFalse(set_guide_leaf(client, 'S1', False))
 
 
+class MatchAlertsTests(SimpleTestCase):
+    """전도팀장 취합방 알림 — 이름 수정·결과 수정·2시간 결과 미입력(2026-12-26)"""
+
+    def _patches(self, m, sent):
+        return (patch.object(m, 'load_team_config', return_value={'finalReportChatId': '-100FR'}),
+                patch.object(m, 'team_for_sarang', return_value='3'),
+                patch.object(m.tel_router_client, 'enqueue', side_effect=lambda meth, p, **k: sent.append(p)))
+
+    def test_name_change(self):
+        from api.telegram import match_alerts as m
+        sent = []
+        a, b, c = self._patches(m, sent)
+        with a, b, c:
+            m.notify_name_change(MagicMock(), 'S1', '김철수', '김철민', '홍길동')
+            m.notify_name_change(MagicMock(), 'S1', '김철민', '김철민', '홍길동')  # 안 바뀌면 안 보냄
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0]['chat_id'], '-100FR')
+        self.assertIn('3지역 김철수 → <b>김철민</b>', sent[0]['text'])
+        self.assertIn('수정: 홍길동', sent[0]['text'])
+
+    def test_result_reminders(self):
+        from api.telegram import match_alerts as m
+        client = MagicMock()
+        client.query.return_value = [{'sarang_id': 'a' * 24 + '36017851', 'name': '김철민', 'mt': '12/26 19:00'}]
+        sent = []
+        a, b, c = self._patches(m, sent)
+        with a, b, c:
+            self.assertEqual(m.send_result_reminders(client), {'sent': True, 'count': 1})
+            client.query.return_value = []
+            self.assertEqual(m.send_result_reminders(client)['count'], 0)
+        sql = client.query.call_args[0][0]
+        self.assertIn('- 120/1440', sql)
+        self.assertIn('- 130/1440', sql)
+        self.assertIn('• 3지역 김철민 (12/26 19:00) /r_36017851', sent[0]['text'])
+        self.assertEqual(len(sent), 1)
+
+    def test_reopen_notifies_before_clearing(self):
+        from api.views import assets
+        client = MagicMock()
+        with patch.object(assets, 'notify_result_edit') as n:
+            assets._reopen_match(client, 'S1', {'match_id': 'M1', 'd': '1', 'n': '1'}, '홍길동')
+        n.assert_called_once_with(client, 'S1', 'M1', '홍길동')
+
+
 class TeacherUrgentTests(SimpleTestCase):
     def test_line_format(self):
         from api.telegram.teacher_urgent import build_text
@@ -691,7 +735,8 @@ class DeleteMatchLogTests(SimpleTestCase):
         client = MagicMock()
         client.query_one.return_value = row
         with patch('api.auth.gate.auth_jwt.verify', return_value={'sabun': 'S1'}), \
-                patch('api.views.assets.DataRouterClient', return_value=client):
+                patch('api.views.assets.DataRouterClient', return_value=client), \
+                patch('api.views.assets.member_name', return_value='홍길동'), patch('api.views.assets.notify_result_edit'):
             r = self.client.post('/api/delete-log', data=json.dumps({'rowIndex': 'S', 'id': 'M1', 'source': 'match'}),
                                  content_type='application/json', HTTP_AUTHORIZATION='Bearer x')
         return r, client

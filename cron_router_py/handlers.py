@@ -61,6 +61,7 @@ register('sendShedSchedDashboard135', make_main_cron_handler('sendShedSchedDashb
 register('sendShedSchedDashboard246', make_main_cron_handler('sendShedSchedDashboard246', '/internal/cron/send-shed-246-sched-dashboard'))
 register('sendSproutBoard', make_main_cron_handler('sendSproutBoard', '/internal/cron/send-sprout-board'))
 register('sendTeacherUrgent', make_main_cron_handler('sendTeacherUrgent', '/internal/cron/send-teacher-urgent'))
+register('sendResultReminders', make_main_cron_handler('sendResultReminders', '/internal/cron/send-result-reminders'))
 register('sendFinalReport', make_main_cron_handler('sendFinalReport', '/internal/cron/send-final-report'))
 register('sendFinalReportReminder', make_main_cron_handler('sendFinalReportReminder', '/internal/cron/send-final-report-reminder'))
 register('resendDeferredRequests', make_main_cron_handler('resendDeferredRequests', '/internal/cron/resend-deferred-requests'))
