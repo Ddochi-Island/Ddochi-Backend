@@ -533,7 +533,9 @@ MET_ASK = {'경계심': ('DROPOUT', 'WARINESS'), '중복섭외': ('DROPOUT', 'DU
 
 
 def met_result(label, met):
-    """MET_ASK 결과 → (RESULT, SUB_REASON). met이 None(안 물어본 옛 화면)이면 예전 매핑 그대로."""
+    """환경비합은 미만남일 때 환경취소로 저장. 만남 여부가 없으면 기존 분류를 사용."""
+    if label == '환경비합' and met is False:
+        return ('CANCEL', 'ENV_CANCEL')
     if label not in MET_ASK or met is None:
         return _RESULT_SUB_REASON_MAP.get(label)
     return MET_ASK[label] if met else ('CANCEL', MET_ASK[label][1])
