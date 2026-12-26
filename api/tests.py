@@ -705,6 +705,32 @@ class MatchAlertsTests(SimpleTestCase):
         n.assert_called_once_with(client, 'S1', 'M1', '홍길동')
 
 
+class PastDelayDateTests(SimpleTestCase):
+    """밀림인데 밀린 날짜가 오늘보다 과거면 반영 안 함(2026-12-26)"""
+
+    def test_check(self):
+        import datetime
+        from api.views.assets import PastDelayDate, check_delay_date
+        with patch('api.views.assets.timezone.localdate', return_value=datetime.date(2026, 12, 26)):
+            with self.assertRaises(PastDelayDate):
+                check_delay_date('밀림처리', '2026-12-25 19:00')
+            check_delay_date('밀림처리', '2026-12-26 09:00')  # 오늘은 시간 지났어도 됨(같은 날 시간 수정)
+            check_delay_date('밀림처리', '미정')
+            check_delay_date('2차만남', '2026-12-01 19:00')
+
+    def test_record_postpone_blocks_before_writing(self):
+        import datetime
+        from api.views.assets import PastDelayDate, record_postpone
+        client = MagicMock()
+        client.query_one.return_value = {'match_id': 'M1', 'match_degree': '1', 'attempt_count': '1', 'teacher_member_id': None,
+                                         'match_location': None, 'mt_day': '2026-12-24'}
+        with patch('api.views.assets.timezone.localdate', return_value=datetime.date(2026, 12, 26)):
+            with self.assertRaises(PastDelayDate):
+                record_postpone(client, 'S1', '밀림처리', '2026-12-25 19:00', 'S')
+        client.tx.assert_not_called()
+        client.exec.assert_not_called()
+
+
 class TeacherUrgentTests(SimpleTestCase):
     def test_line_format(self):
         from api.telegram.teacher_urgent import build_text
@@ -845,7 +871,8 @@ class SameDayPostponeTests(SimpleTestCase):
         from api.views.assets import record_postpone
         client = MagicMock()
         client.query_one.return_value = self.CUR
-        with patch('api.views.assets.refresh_matching_dashboard_for_sarang'):
+        with patch('api.views.assets.refresh_matching_dashboard_for_sarang'), \
+                patch('api.views.assets.timezone.localdate', return_value=__import__('datetime').date(2026, 12, 2)):
             self.assertEqual(record_postpone(client, 'S', '밀림처리', '2026-12-02 20:00', 'U'), 'time')
         client.exec.assert_called_once()
         self.assertEqual(client.exec.call_args[0][1], ['2026-12-02 20:00', 'M1'])
@@ -855,7 +882,8 @@ class SameDayPostponeTests(SimpleTestCase):
         from api.views.assets import record_postpone
         client = MagicMock()
         client.query_one.return_value = self.CUR
-        with patch('api.views.assets.refresh_matching_dashboard_for_sarang'):
+        with patch('api.views.assets.refresh_matching_dashboard_for_sarang'), \
+                patch('api.views.assets.timezone.localdate', return_value=__import__('datetime').date(2026, 12, 2)):
             self.assertIs(record_postpone(client, 'S', '밀림처리', '2026-12-03 20:00', 'U'), True)
         self.assertIn('DELAY', client.tx.call_args[0][0][0]['args'])
 

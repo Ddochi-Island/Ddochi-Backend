@@ -311,7 +311,12 @@ def handle_date_reply(client, short, kind, text, chat_id, reply_to, prompt_messa
         return
     base, reason = parse_kind(kind)
     label = _RESULT_BY_CODE[base][0] + (f'({reason[0]})' if reason else '')
-    from api.views.assets import TeacherRequired
+    from api.views.assets import PastDelayDate, TeacherRequired, check_delay_date
+    try:  # 재가 요청(hold)으로 넘기기 전에 막음 — 지난 날짜 밀림은 반영 안 함(2026-12-26)
+        check_delay_date(POSTPONE[base], when)
+    except PastDelayDate as e:
+        _send(chat_id, f'⚠️ {e}', reply_to=reply_to)
+        return
     from api.telegram.final_report_gate import ApprovalPending, hold_fn
     actor, sub_reason = actor_resolver(client, row['sarang_id']), (reason[1] if reason else None)
     try:

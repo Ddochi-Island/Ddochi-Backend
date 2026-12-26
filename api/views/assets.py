@@ -1196,6 +1196,20 @@ class TeacherRequired(Exception):
     """만남(⭕️) 결과인데 교사가 안 들어간 건 — 교사 먼저 입력하게(2026-12-02, 결과 먼저 넣으면 /t가 열린 매칭을 못 찾음)."""
 
 
+class PastDelayDate(Exception):
+    """밀림인데 밀린 날짜가 오늘보다 과거 — 반영 안 함(2026-12-26)."""
+
+
+PAST_DELAY_MSG = '밀린 날짜가 지난 날짜예요. 오늘 이후 날짜로 입력해주세요'
+
+
+def check_delay_date(log_type, new_date):
+    """밀림 날짜(YYYY-MM-DD…)가 오늘(한국)보다 앞이면 PastDelayDate. 미정·2차만남은 그대로."""
+    day = (new_date or '').replace('T', ' ')[:10]
+    if log_type == '밀림처리' and len(day) == 10 and day < timezone.localdate().isoformat():
+        raise PastDelayDate(PAST_DELAY_MSG)
+
+
 _MET_RESULTS = ('UNFIT', 'DROPOUT', 'SECOND_MEET', 'CONSULT_WIN')
 TEACHER_REQUIRED_MSG = '교사가 아직 입력 안 됐어요. 교사를 먼저 입력하고 결과를 넣어주세요'
 
@@ -1310,6 +1324,7 @@ def record_postpone(client, sarang_id, log_type, new_date, sabun, reason='', sub
     )
     if not cur:
         return False
+    check_delay_date(log_type, new_date)
     dt = (new_date or '').replace('T', ' ')[:16]
     if log_type == '밀림처리' and cur.get('mt_day') and dt[:10] == cur['mt_day'] and len(dt) == 16:
         client.exec("UPDATE SARANG_MATCH_HISTORIES SET MATCHED_AT = TO_TIMESTAMP(:1, 'YYYY-MM-DD HH24:MI') WHERE MATCH_ID = :2",
@@ -1387,7 +1402,7 @@ def postpone_meeting(request, *args, **kwargs):
     sub = (DELAY_REASONS if log_type == '밀림처리' else SECOND_TERMS).get(picked)
     try:
         ok = record_postpone(client, sarang_id, log_type, new_date, sabun, reason, sub)
-    except TeacherRequired as e:
+    except (TeacherRequired, PastDelayDate) as e:
         return JsonResponse({'success': False, 'message': str(e)}, status=400)
     if not ok:
         return JsonResponse({'success': False, 'message': '진행 중인 매칭 일정이 없어요'}, status=404)
