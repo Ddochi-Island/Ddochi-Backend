@@ -1,4 +1,4 @@
-# 텔레그램에서 매칭 결과 입력 — 매칭현황판의 "/r_<사랑이 뒤 8자리>" 명령 → 결과 버튼 → (사유 버튼 | 날짜 답장) → 저장.
+# 텔레그램에서 매칭 결과 입력 — 매칭현황판의 "/r_<사랑이 뒤 8자리>" 명령 → 만남 O/X → 결과 버튼 → (사유 버튼 | 날짜 답장) → 저장.
 # 교사 입력(/t_)과 같은 탭형 명령 + 합재양 카드와 같은 HMAC 버튼. 저장은 웹 결과입력과 같은 함수(record_*)를 씀.
 import datetime
 import html
@@ -75,9 +75,31 @@ def _head(row):
     return f"🛡️ <b>{html.escape(row['name'] or '-')}</b> 매칭 결과" + (f" ({row['mt']})" if row['mt'] else '')
 
 
-def _result_keyboard(chat_id, short):
-    btns = [{'text': label, 'callback_data': _cb(chat_id, short, c)} for label, c in FLAT]
-    return {'inline_keyboard': [btns[i:i + 2] for i in range(0, len(btns), 2)]}
+_MEET_PROMPT = '만남이 진행됐어?'
+_BOTH = {label for label, _, sub in ENDINGS if sub in {
+    'ENV_UNFIT', 'WARINESS', 'DUPLICATE_RECRUIT', 'MENTAL_HEALTH', 'PERSONALITY_UNFIT',
+}}
+
+
+def _result_keyboard(chat_id, short, met=None):
+    def button(label, code):
+        return {'text': label, 'callback_data': _cb(chat_id, short, code)}
+
+    if met is None:
+        return {'inline_keyboard': [[button('⭕️ 만났어', 'M1'), button('❌ 안 만났어', 'M0')]]}
+
+    buttons = []
+    for label, code in FLAT:
+        if label in _BOTH:
+            code += 'm' if met else 'n'
+        elif code.startswith('E'):
+            if (ENDINGS[int(code[1:]) - 1][1] in _MET) != met:
+                continue
+        elif (code[0] in ('W', 'S')) != met:
+            continue
+        buttons.append(button(label, code))
+    rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
+    return {'inline_keyboard': rows + [[button('← 만남 여부 다시 선택', 'b')]]}
 
 
 def _send(chat_id, text, markup=None, reply_to=None):
@@ -99,7 +121,7 @@ def _edit(chat_id, message_id, text, markup=None):
 def _last_result(client, short):
     """가장 최근에 입력된 결과(라벨) — 수정 버튼에 보여줌. 없으면 None."""
     r = client.query_one(
-        """SELECT s.SARANG_ID, spi.NAME, TO_CHAR(smh.MATCHED_AT, 'MM/DD HH24:MI') AS MT, COALESCE(msrc.LABEL, mrc.LABEL) AS LABEL
+        """SELECT s.SARANG_ID, spi.NAME, TO_CHAR(smh.MATCHED_AT, 'MM/DD HH24:MI') AS MT, smh.SUB_REASON, COALESCE(msrc.LABEL, mrc.LABEL) AS LABEL
              FROM SARANG s
              JOIN SARANG_PERSONAL_INFO spi ON spi.PERSONAL_INFO_ID = s.PERSONAL_INFO_ID
              JOIN SARANG_MATCH_HISTORIES smh ON smh.SARANG_ID = s.SARANG_ID AND smh.RESULT IS NOT NULL
@@ -109,6 +131,8 @@ def _last_result(client, short):
             ORDER BY smh.MATCH_DEGREE DESC, smh.ATTEMPT_COUNT DESC FETCH FIRST 1 ROWS ONLY""",
         [short],
     )
+    if r and r.get('sub_reason') == 'ENV_CANCEL':
+        r = {**r, 'label': '환경비합'}
     return r
 
 
@@ -147,7 +171,7 @@ def start(client, short, chat_id, reply_to=None):
     markup = _result_keyboard(chat_id, short)
     if last:
         markup['inline_keyboard'].append(_edit_button(chat_id, short, last['label'] or '-'))
-    _send(chat_id, _head(row) + '\n결과를 골라줘', markup, reply_to)
+    _send(chat_id, _head(row) + '\n' + _MEET_PROMPT, markup, reply_to)
 
 
 def handle_callback(client, args, chat_id, message_id, actor_resolver, telegram_id=None):
@@ -173,7 +197,7 @@ _NEED_TEACHER = '⚠️ 교사가 아직 입력 안 됐어. 교사를 먼저 입
 def _handle_callback(client, args, chat_id, message_id, actor_resolver, telegram_id=None):
     """버튼 탭. args = '<short>.<code>' — code: 상담연결 W, 2차 단기/장기 S1/S2, 밀림 D1/D2, 끝(E1~E8), 미정(S10/S20/D10/D20), 뒤로(b).
     옛 버튼(C/U/X·C1/U2…·D·S·S0)도 그대로 받음."""
-    from api.views.assets import MET_ASK, met_result, record_match_result, record_postpone, reopen_last_result  # 순환 import 회피
+    from api.views.assets import met_result, record_match_result, record_postpone, reopen_last_result  # 순환 import 회피
     from api.telegram.final_report_gate import hold_fn
 
     short, _, code = str(args or '').partition('.')
@@ -196,9 +220,9 @@ def _handle_callback(client, args, chat_id, message_id, actor_resolver, telegram
         from api.telegram.match_alerts import member_name
         reopen_last_result(client, last['sarang_id'], member_name(client, telegram_id=telegram_id))
         row = _find_open(client, short)
-        _edit(chat_id, message_id, _head(row) + f"\n✏️ {html.escape(last['label'] or '-')} 결과를 지웠어. 새 결과를 골라줘",
+        _edit(chat_id, message_id, _head(row) + f"\n✏️ {html.escape(last['label'] or '-')} 결과를 지웠어. 만남이 진행됐어?",
               _result_keyboard(chat_id, short))
-        return {'toast': '새 결과를 골라줘'}
+        return {'toast': None}
     row = _find_open(client, short)
     if not row:
         _edit(chat_id, message_id, '⚠️ 이미 결과가 들어갔거나 일정이 없어')
@@ -206,7 +230,14 @@ def _handle_callback(client, args, chat_id, message_id, actor_resolver, telegram
     head = _head(row)
 
     if code == 'b':
-        _edit(chat_id, message_id, head + '\n결과를 골라줘', _result_keyboard(chat_id, short))
+        _edit(chat_id, message_id, head + '\n' + _MEET_PROMPT, _result_keyboard(chat_id, short))
+        return {'toast': None}
+
+    if code in ('M1', 'M0'):
+        met = code == 'M1'
+        title = '⭕️ 만남 진행' if met else '❌ 만남 미진행'
+        _edit(chat_id, message_id, f'{head}\n{title} · 사유/결과를 골라줘',
+              _result_keyboard(chat_id, short, met))
         return {'toast': None}
 
     if code == 'W':
@@ -218,7 +249,7 @@ def _handle_callback(client, args, chat_id, message_id, actor_resolver, telegram
     ending = re.fullmatch(r'E(\d+)([mn]?)', code)
     if ending and 1 <= int(ending[1]) <= len(ENDINGS):
         label, result, sub = ENDINGS[int(ending[1]) - 1]
-        if label in MET_ASK and not ending[2]:  # 경계심·중복섭외·정신질환·인성비합은 만났는지 먼저(2026-11-25) — ⭕️/❌ 구분
+        if label in _BOTH and not ending[2]:  # 경계심·중복섭외·정신질환·인성비합은 만났는지 먼저(2026-11-25) — ⭕️/❌ 구분
             back = {'text': '← 뒤로', 'callback_data': _cb(chat_id, short, 'b')}
             btns = [{'text': '만났어 ⭕️', 'callback_data': _cb(chat_id, short, f'{code}m')},
                     {'text': '안 만났어 ❌', 'callback_data': _cb(chat_id, short, f'{code}n')}]
