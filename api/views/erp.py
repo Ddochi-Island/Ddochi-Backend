@@ -685,7 +685,8 @@ def _match_summary(matches, scheduled_at):
     # 만남마다 한 줄(2026-11-26 사용자 요청 — 현황판처럼 1차·2차·밀림 다음 시도를 각각), 차수·시도 순
     # icon: 매칭 현황판처럼 만났으면 ⭕️, 취소·밀림이면 ❌, 결과 전이면 없음(2026-12-01)
     meets = [{'stage': f"{r['match_degree']}차", 'at': r['matched_at'], 'result': res, 'term': term,
-              'icon': _MATCH_RESULT_ICON.get(r['result'], '')}
+              'icon': _MATCH_RESULT_ICON.get(r['result'], ''),
+              'guide_leaf_joined': r.get('guide_leaf_joined')}
              for r in sorted(matches, key=lambda x: (int(x['match_degree'] or 0), int(x['attempt_count'] or 0)))
              for res, term in [meet_res(r)]]
     return {
@@ -761,7 +762,8 @@ def erp_match_list(client, body):
         chunk = ids[i:i + 500]
         for m in client.query(
             f"""SELECT mh.SARANG_ID, mh.MATCH_DEGREE, mh.ATTEMPT_COUNT, mh.MATCHED_AT, mh.RESULT, mrc.LABEL AS RESULT_LABEL,
-                       msrc.LABEL AS SUB_REASON_LABEL
+                       msrc.LABEL AS SUB_REASON_LABEL,
+                       mh.GUIDE_LEAF_JOINED
                   FROM SARANG_MATCH_HISTORIES mh LEFT JOIN MATCH_RESULT_CODES mrc ON mrc.RESULT_CODE = mh.RESULT
                   LEFT JOIN MATCH_SUB_REASON_CODES msrc ON msrc.RESULT_CODE = mh.RESULT AND msrc.SUB_CODE = mh.SUB_REASON
                  WHERE mh.SARANG_ID IN ({', '.join(f':{j + 1}' for j in range(len(chunk)))})""",
