@@ -659,6 +659,8 @@ def _match_summary(matches, scheduled_at):
             return '', ''
         base = r.get('result_label') or ''
         sub = r.get('sub_reason_label')
+        if r.get('result') == 'CANCEL' and sub == '환경취소':
+            sub = '환경비합'
         if r.get('result') == 'DELAY':  # 밀림은 언제로 밀렸는지(같은 차수 다음 시도 날짜)도, 날짜 없으면 미정
             nxt = next((x for x in matches if x['match_degree'] == r['match_degree']
                         and int(x['attempt_count'] or 0) == int(r['attempt_count'] or 0) + 1), None)
