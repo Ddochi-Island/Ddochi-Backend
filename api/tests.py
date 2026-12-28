@@ -374,8 +374,11 @@ class TelegramMatchResultTests(SimpleTestCase):
         # 13개 목록(2026-11-25) — 끝나는 건 바로 저장, 2차 단기/장기는 날짜 안내에 꼬리표
         from api.telegram.match_result_input import FLAT, _result_keyboard, parse_kind
         self.assertEqual(len(FLAT), 13)
+        # 만남 O/X 먼저(2026-12-26 이어진) — 처음엔 두 버튼, 고른 뒤엔 그쪽 결과만 + 뒤로. 둘을 합치면 13개 결과가 다 나옴
         kb = _result_keyboard(-100123, '36017851')
-        self.assertEqual(sum(len(r) for r in kb['inline_keyboard']), 13)
+        self.assertEqual(sum(len(r) for r in kb['inline_keyboard']), 2)
+        shown = {b['text'] for met in (True, False) for r in _result_keyboard(-100123, '36017851', met)['inline_keyboard'][:-1] for b in r}
+        self.assertEqual(shown, {label for label, _ in FLAT})
         _, sent, rmr, _ = self._run('E2')  # 갈급부족은 바로 저장
         rmr.assert_called_once_with(None, self.ROW['sarang_id'], 'DROPOUT', 'LACK_OF_THIRST')
         self.assertIn('갈급부족 입력 완료', sent[-1][1]['text'])
