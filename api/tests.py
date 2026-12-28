@@ -717,12 +717,11 @@ class MatchAlertsTests(SimpleTestCase):
         with patch.object(m, 'load_team_config', side_effect=lambda *a: cfg), patch.object(m, 'patch_team_config', side_effect=patch_cfg), \
                 patch.object(m, 'team_for_sarang', return_value='3'), patch.object(m.tel_router_client, 'enqueue', side_effect=enqueue):
             m.notify_result_edit(client, 'S1', 'M1', '홍길동')
-            self.assertIn('3지역 김철민 · 12/26(토) 19:00 1차 만남\n결과: 취소(연락두절) → (다시 입력 중…)', sent[-1][1]['text'])
+            self.assertEqual(sent, [])  # 지울 때는 안 보냄
             client.query_one.return_value = {'name': '김철민', 'mt': '2026-12-26 19:00', 'deg': '1', 'res': '상담연결', 'sub': None}
             m.finish_result_edit(client, 'M1')
-            self.assertEqual(sent[-1][0], 'editMessageText')
-            self.assertEqual(sent[-1][1]['message_id'], 55)
-            self.assertIn('결과: 취소(연락두절) → <b>상담연결</b>\n수정: 홍길동', sent[-1][1]['text'])
+            self.assertEqual(sent[-1][0], 'sendMessage')
+            self.assertIn('3지역 김철민 · 12/26(토) 19:00 1차 만남\n결과: 취소(연락두절) → <b>상담연결</b>\n수정: 홍길동', sent[-1][1]['text'])
             self.assertEqual(cfg['resultEditPending'], {})
             n = len(sent)
             m.finish_result_edit(client, 'M1')  # 수정 중이 아닌 건은 그대로

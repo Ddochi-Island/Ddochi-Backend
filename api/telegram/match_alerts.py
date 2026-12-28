@@ -104,41 +104,32 @@ def notify_name_change(client, sarang_id, old, new, actor=None):
 
 def _result_text(client, p, new):
     return (f"✏️ <b>매칭 결과 수정</b>\n{p['region']}{html.escape(p['name'])} · {p['when']} {p['deg']}차 만남\n"
-            f"결과: {html.escape(p['old'])} → {f'<b>{html.escape(new)}</b>' if new else '(다시 입력 중…)'}{_by(client, p.get('actor'))}")
+            f"결과: {html.escape(p['old'])} → <b>{html.escape(new)}</b>{_by(client, p.get('actor'))}")
 
 
 def notify_result_edit(client, sarang_id, match_id, actor=None):
-    """결과를 되돌리기 직전에 부름(지워질 결과를 읽어야 해서). 메시지 id를 남겨두고, 새 결과가 들어오면
-    finish_result_edit이 같은 메시지를 '이전 → 새 결과'로 고침(2026-12-29 — 뭐에서 뭐로 바뀌었는지 보이게)."""
+    """결과를 되돌리기 직전에 부름 — 지워질 결과만 기억해두고, 새 결과가 들어오면 finish_result_edit이
+    '이전 → 새 결과'로 한 번 알림(2026-12-29 — 다시 입력 중 메시지 없이)."""
     try:
         info = _match_info(client, match_id)
         if not info:
             return
         p = {'sarang': sarang_id, 'region': _region(client, sarang_id), 'name': info['name'] or '-', 'when': _when(info['mt']),
              'deg': info['deg'] or '1', 'old': _label(info) or '-', 'actor': actor}
-        chat_id = load_team_config(client, TEAM_ID).get('finalReportChatId')
-        if not chat_id:
-            return
-        res = tel_router_client.enqueue('sendMessage', {'chat_id': chat_id, 'text': _result_text(client, p, None), 'parse_mode': 'HTML'},
-                                        await_result=True)
-        msg_id = ((res or {}).get('result') or {}).get('message_id')
-        if msg_id:
-            patch_team_config(client, TEAM_ID, {'resultEditPending': {match_id: {**p, 'chat': chat_id, 'msg': msg_id}}}, 'system')
+        patch_team_config(client, TEAM_ID, {'resultEditPending': {match_id: p}}, 'system')
     except Exception:
         logger.warning('[match_alerts] result edit notify failed', exc_info=True)
 
 
 def finish_result_edit(client, match_id):
-    """결과 입력 직후 — 이 시도가 '다시 입력 중'이던 수정 건이면 알림 메시지를 새 결과로 고침."""
+    """결과 입력 직후 — 이 시도가 수정 중이던 건이면 '이전 → 새 결과' 알림을 보냄."""
     try:
         p = (load_team_config(client, TEAM_ID).get('resultEditPending') or {}).get(match_id)
         if not p:
             return
-        info = _match_info(client, match_id)
-        new = (info and _label(info)) or '-'
-        tel_router_client.enqueue('editMessageText', {'chat_id': p['chat'], 'message_id': p['msg'],
-                                                      'text': _result_text(client, p, new), 'parse_mode': 'HTML'})
         patch_team_config(client, TEAM_ID, {'resultEditPending': {match_id: None}}, 'system')
+        info = _match_info(client, match_id)
+        _send(client, _result_text(client, p, (info and _label(info)) or '-'))
     except Exception:
         logger.warning('[match_alerts] result edit finish failed', exc_info=True)
 
