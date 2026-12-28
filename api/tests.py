@@ -764,6 +764,37 @@ class PastDelayDateTests(SimpleTestCase):
         client.exec.assert_not_called()
 
 
+class UnrejectTests(SimpleTestCase):
+    """합재양 반려 취소(2026-12-29) — 반려 카드에 버튼, 누르면 대기로 + 취합방 알림"""
+
+    def test_rejected_card_has_unreject_button(self):
+        from api.telegram.habjaeyang import build_hj_keyboard
+        kb = build_hj_keyboard('S' * 32, None, None, True, True, 'rejected')
+        self.assertEqual([b['text'] for b in kb['inline_keyboard'][-1]], ['🚫 반려됨', '↩️ 반려 취소'])
+        self.assertTrue(kb['inline_keyboard'][-1][1]['callback_data'].endswith('|v'))
+
+    def test_cancel_rejection(self):
+        from api.views import assets
+        client = MagicMock()
+        client.query_one.return_value = {'hab_jae_yang_id': 'H1', 'approval_status': 'rejected', 'reject_reason': '매칭취소'}
+        with patch.object(assets, 'notify_unreject') as n, patch.object(assets, 'member_name', return_value='홍길동'):
+            self.assertIsNone(assets._cancel_habjaeyang_rejection(client, 'S1', 'M1'))
+        self.assertIn("APPROVAL_STATUS = 'pending', REJECT_REASON = NULL", client.exec.call_args[0][0])
+        self.assertEqual(client.exec.call_args[0][1], ['H1'])
+        n.assert_called_once_with(client, 'S1', '매칭취소', '홍길동')
+        client.query_one.return_value = {'hab_jae_yang_id': 'H1', 'approval_status': 'approved', 'reject_reason': None}
+        self.assertEqual(assets._cancel_habjaeyang_rejection(client, 'S1', 'M1'), '반려된 합재양이 아니에요')
+
+    def test_telegram_button_runs_cancel(self):
+        from api.views import internal_telegram as it
+        with patch.object(it, '_resolve_actor', return_value='M1'), patch.object(it.final_report_gate, 'hold_fn'), \
+                patch.object(it, '_cancel_habjaeyang_rejection', return_value=None) as c, patch.object(it, '_refresh_after_approval') as r:
+            out = it._handle_hj(MagicMock(), 'S1.v', -100, 7, 123)
+        c.assert_called_once()
+        r.assert_called_once()
+        self.assertIn('반려 취소 완료', out['toast'])
+
+
 class TeacherUrgentTests(SimpleTestCase):
     def test_line_format(self):
         from api.telegram.teacher_urgent import build_text

@@ -102,6 +102,22 @@ def notify_name_change(client, sarang_id, old, new, actor=None):
         logger.warning('[match_alerts] name change notify failed', exc_info=True)
 
 
+def notify_unreject(client, sarang_id, reason, actor=None):
+    """합재양 반려 취소 알림(2026-12-29) — 수정 알림과 같은 분들 태그."""
+    try:
+        r = client.query_one(
+            """SELECT spi.NAME, TO_CHAR(hj.MATCH_SCHEDULED_AT, 'YYYY-MM-DD HH24:MI') AS MT
+                 FROM SARANG s JOIN SARANG_PERSONAL_INFO spi ON spi.PERSONAL_INFO_ID = s.PERSONAL_INFO_ID
+                 LEFT JOIN SARANG_HAB_JAE_YANG hj ON hj.SARANG_ID = s.SARANG_ID AND hj.IS_ACTIVE = 1
+                WHERE s.SARANG_ID = :1""", [sarang_id],
+        ) or {}
+        when = f" · {_when(r['mt'])} 만남" if r.get('mt') else ''
+        _send(client, f"↩️ <b>합재양 반려 취소</b>\n{_region(client, sarang_id)}{html.escape(r.get('name') or '-')}{when}\n"
+                      f"반려({html.escape(reason or '-')}) → 재가 대기{_by(client, actor)}")
+    except Exception:
+        logger.warning('[match_alerts] unreject notify failed', exc_info=True)
+
+
 def _result_text(client, p, new):
     return (f"✏️ <b>매칭 결과 수정</b>\n{p['region']}{html.escape(p['name'])} · {p['when']} {p['deg']}차 만남\n"
             f"결과: {html.escape(p['old'])} → <b>{html.escape(new)}</b>{_by(client, p.get('actor'))}")

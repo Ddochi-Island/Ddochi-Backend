@@ -19,7 +19,7 @@ from api.auth.gate import get_author_context, require_jwt, viewer_regions
 from api.clients.data_router import DataRouterClient, DataRouterError
 from api.telegram.final_report_gate import gated
 from api.telegram.habjaeyang import PRIOR_HJ_COLS, _build_text as _build_hj_text, _fetch as _fetch_hj, prior_hj_label, send_habjaeyang_to_telegram
-from api.telegram.match_alerts import finish_result_edit, member_name, notify_name_change, notify_result_edit
+from api.telegram.match_alerts import finish_result_edit, member_name, notify_name_change, notify_result_edit, notify_unreject
 from api.telegram.matching_dashboard import refresh_matching_dashboard_for_sarang
 from api.telegram.shed_union_dashboards import refresh_shed_sched, refresh_shed_tm, refresh_shed_unified, shed_groups_for_sarang
 from api.telegram.team_stats import refresh_team_stats_for_sarang
@@ -1087,6 +1087,20 @@ def _set_habjaeyang_approval(client, sarang_id, sabun, enum_val, reason=None):
             })
     client.tx(stmts)
     return {'habJaeYangId': hj['hab_jae_yang_id']}
+
+
+def _cancel_habjaeyang_rejection(client, sarang_id, sabun):
+    """반려 취소(2026-12-29) — 재가 전(대기)으로 되돌려 다시 재가/반려할 수 있게. 반려 이력(반려처리 로그)은 남김.
+    막히면 안내 문구, 되면 None."""
+    hj = client.query_one(
+        "SELECT HAB_JAE_YANG_ID, APPROVAL_STATUS, REJECT_REASON FROM SARANG_HAB_JAE_YANG WHERE SARANG_ID = :1 AND IS_ACTIVE = 1", [sarang_id],
+    )
+    if not hj or hj['approval_status'] != 'rejected':
+        return '반려된 합재양이 아니에요'
+    client.exec("UPDATE SARANG_HAB_JAE_YANG SET APPROVAL_STATUS = 'pending', REJECT_REASON = NULL WHERE HAB_JAE_YANG_ID = :1",
+                [hj['hab_jae_yang_id']])
+    notify_unreject(client, sarang_id, hj['reject_reason'], member_name(client, sabun))
+    return None
 
 
 def _cancel_habjaeyang_approval(client, sarang_id, sabun):

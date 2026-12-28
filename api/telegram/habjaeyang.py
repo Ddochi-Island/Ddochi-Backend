@@ -14,7 +14,7 @@ from api.telegram.team_config import load_team_config
 
 logger = logging.getLogger('api.telegram.habjaeyang')
 
-HJ_SHORT = {'reply': 'r', 'window': 'w', 'approve': 'a', 'noop': 'n', 'unapprove': 'u'}
+HJ_SHORT = {'reply': 'r', 'window': 'w', 'approve': 'a', 'noop': 'n', 'unapprove': 'u', 'unreject': 'v'}
 
 # 웹앱 반려 사유 버튼 그리드(스크린샷)와 동일한 라벨.
 # 콜백코드는 'x' + (인덱스+1) 한 글자 — sarang_id(32) 기준 callback_data가 Telegram의
@@ -78,7 +78,8 @@ def build_hj_keyboard(sarang_id, secret, chat_id, replied, window_opened, approv
         rows.append([{'text': '🎉 재가 완료', 'callback_data': cb(HJ_SHORT['noop'])},
                      {'text': '↩️ 재가 취소', 'callback_data': cb(HJ_SHORT['unapprove'])}])
     elif approval_status == 'rejected':
-        rows.append([{'text': '🚫 반려됨', 'callback_data': cb(HJ_SHORT['noop'])}])
+        rows.append([{'text': '🚫 반려됨', 'callback_data': cb(HJ_SHORT['noop'])},
+                     {'text': '↩️ 반려 취소', 'callback_data': cb(HJ_SHORT['unreject'])}])  # 반려했다 다시 살리는 일이 잦아서(2026-12-29)
     else:
         action_row = []
         if replied and window_opened:

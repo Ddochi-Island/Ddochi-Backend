@@ -30,7 +30,7 @@ class ApprovalPending(Exception):
 def _fns():
     from api.views import assets  # 순환 import 회피
     return {f: getattr(assets, f) for f in ('record_match_result', 'reopen_last_result', 'record_postpone',
-                                             '_set_habjaeyang_approval', '_cancel_habjaeyang_approval')}
+                                             '_set_habjaeyang_approval', '_cancel_habjaeyang_approval', '_cancel_habjaeyang_rejection')}
 
 
 def _josa(word):

@@ -16,9 +16,9 @@ from api.telegram.name_lookup import find_open_matches
 from api.telegram.shed_union_dashboards import refresh_shed_tm, refresh_shed_unified, shed_groups_for_sarang
 from api.telegram.team_stats import refresh_team_stats_for_sarang
 from api.telegram import final_report, final_report_gate
-from api.views.assets import _cancel_habjaeyang_approval, _member_id_by_name, _set_habjaeyang_approval, _toggle_hj_field
+from api.views.assets import _cancel_habjaeyang_approval, _cancel_habjaeyang_rejection, _member_id_by_name, _set_habjaeyang_approval, _toggle_hj_field
 
-HJ_SHORT = {'r': 'reply', 'w': 'window', 'a': 'approve', 'n': 'noop', 'u': 'unapprove'}
+HJ_SHORT = {'r': 'reply', 'w': 'window', 'a': 'approve', 'n': 'noop', 'u': 'unapprove', 'v': 'unreject'}
 
 
 def _json_body(request):
@@ -146,6 +146,18 @@ def _handle_hj(client, args, chat_id, message_id, telegram_id):
             return {'toast': f'⚠️ {msg}'}
         _refresh_after_approval(client, sarang_id, chat_id, message_id)
         return {'toast': '↩️ 재가 취소 완료! 다시 재가할 수 있어'}
+
+    if action == 'unreject':  # 반려 취소(2026-12-29) — 반려 전(대기)으로, 카드는 다시 재가/반려 버튼
+        actor = _resolve_actor(client, telegram_id, sarang_id)
+        if not actor:
+            return {'toast': '⚠️ 처리 실패'}
+        final_report_gate.hold_fn(client, sarang_id, telegram_id, '합재양 반려 취소', '_cancel_habjaeyang_rejection',
+                                  [sarang_id, actor])
+        msg = _cancel_habjaeyang_rejection(client, sarang_id, actor)
+        if msg:
+            return {'toast': f'⚠️ {msg}'}
+        _refresh_after_approval(client, sarang_id, chat_id, message_id)
+        return {'toast': '↩️ 반려 취소 완료! 다시 재가할 수 있어'}
 
     return {'toast': '⚠️ 알 수 없는 동작'}
 
