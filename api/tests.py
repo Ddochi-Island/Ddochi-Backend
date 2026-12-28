@@ -785,6 +785,19 @@ class UnrejectTests(SimpleTestCase):
         client.query_one.return_value = {'hab_jae_yang_id': 'H1', 'approval_status': 'approved', 'reject_reason': None}
         self.assertEqual(assets._cancel_habjaeyang_rejection(client, 'S1', 'M1'), '반려된 합재양이 아니에요')
 
+    def test_web_unreject(self):
+        from api.views import assets
+        with patch('api.auth.gate.auth_jwt.verify', return_value={'sabun': 'S1'}), \
+                patch.object(assets, 'DataRouterClient', return_value=MagicMock()), \
+                patch('api.telegram.final_report_gate._any_locked', return_value=False), \
+                patch.object(assets, '_cancel_habjaeyang_rejection', return_value=None) as c, \
+                patch.object(assets, 'refresh_telegram_after_approval') as r:
+            resp = self.client.post('/api/update-approval', data=json.dumps({'rowIndex': 'X1', 'status': '반려취소'}),
+                                    content_type='application/json', HTTP_AUTHORIZATION='Bearer x')
+        self.assertTrue(resp.json()['success'])
+        self.assertEqual(c.call_args[0][1:], ('X1', 'S1'))
+        r.assert_called_once()
+
     def test_telegram_button_runs_cancel(self):
         from api.views import internal_telegram as it
         with patch.object(it, '_resolve_actor', return_value='M1'), patch.object(it.final_report_gate, 'hold_fn'), \

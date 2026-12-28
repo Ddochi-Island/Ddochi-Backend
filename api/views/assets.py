@@ -478,6 +478,30 @@ def get_matching_history(request, *args, **kwargs):
             'teacher': r['teacher_name'] or '',
             'approvalStatus': _APPROVAL_KO.get(r['approval_status'], ''),
         })
+    # 재가 전에 반려된 합재양은 매칭 일정이 없어서 위에서 안 잡힘 — 합재양 만남 예정일로 같이 보여줌(반려 취소용, 2026-12-29)
+    for r in client.query(
+        f"""SELECT hj.HAB_JAE_YANG_ID, s.SARANG_ID, TO_CHAR(hj.MATCH_SCHEDULED_AT, 'YYYY-MM-DD') AS MT_DATE,
+                  TO_CHAR(hj.MATCH_SCHEDULED_AT, 'HH24:MI') AS MT_TIME, hj.MATCH_LOCATION, hj.REJECT_REASON,
+                  spi.NAME, im.NAME AS MANAGER_NAME, gm.NAME AS GUIDE_NAME, COALESCE(tcm.NAME, hj.TEACHER_NAME_OVERRIDE) AS TEACHER_NAME
+             FROM SARANG_HAB_JAE_YANG hj
+             JOIN SARANG s ON s.SARANG_ID = hj.SARANG_ID AND s.DELETED_AT IS NULL
+             JOIN SARANG_PERSONAL_INFO spi ON spi.PERSONAL_INFO_ID = s.PERSONAL_INFO_ID
+             JOIN MEMBERS im ON im.MEMBER_ID = s.INFLOW_MEMBER_ID
+             JOIN MEMBER_AFFILIATION_HISTORIES mah ON mah.MEMBER_ID = COALESCE(hj.GUIDE_MEMBER_ID, (SELECT x.INTRODUCER_MEMBER_ID FROM SARANG_INFLOW_DETAILS x WHERE x.SARANG_ID = s.SARANG_ID), s.INFLOW_MEMBER_ID) AND mah.IS_CURRENT = 1
+             LEFT JOIN MEMBERS gm  ON gm.MEMBER_ID  = hj.GUIDE_MEMBER_ID
+             LEFT JOIN MEMBERS tcm ON tcm.MEMBER_ID = hj.TEACHER_MEMBER_ID
+            WHERE hj.IS_ACTIVE = 1 AND hj.APPROVAL_STATUS = 'rejected'
+              AND mah.REGION_CODE IN ({', '.join(f':{i + 1}' for i in range(n))})
+              AND hj.MATCH_SCHEDULED_AT >= TO_DATE(:{n + 1}, 'YYYY-MM-DD') AND hj.MATCH_SCHEDULED_AT < TO_DATE(:{n + 2}, 'YYYY-MM-DD') + 1
+              AND NOT EXISTS (SELECT 1 FROM SARANG_MATCH_HISTORIES x WHERE x.SARANG_ID = hj.SARANG_ID)""",
+        [*regions, start_date, end_date],
+    ):
+        meetings.append({
+            'meetingId': f"hj-{r['hab_jae_yang_id']}", 'date': r['mt_date'] or '', 'time': r['mt_time'] or '',
+            'isSecondMeet': False, 'outcome': '', 'place': r['match_location'] or '', 'docId': r['sarang_id'],
+            'name': r['name'] or '', 'manager': r['manager_name'] or '', 'guide': r['guide_name'] or '',
+            'teacher': r['teacher_name'] or '', 'approvalStatus': '반려', 'rejectReason': r['reject_reason'] or '',
+        })
     return JsonResponse({'success': True, 'meetings': meetings})
 
 
@@ -1130,7 +1154,7 @@ def _cancel_habjaeyang_approval(client, sarang_id, sabun):
 
 @csrf_exempt
 @require_jwt
-@gated(lambda b: {'재가': '합재양 재가', '반려': '합재양 반려', '재가취소': '합재양 재가 취소'}.get(str(b.get('status') or '').strip()))
+@gated(lambda b: {'재가': '합재양 재가', '반려': '합재양 반려', '재가취소': '합재양 재가 취소', '반려취소': '합재양 반려 취소'}.get(str(b.get('status') or '').strip()))
 def update_approval(request, *args, **kwargs):
     """합재양 재가/반려 처리 — 매칭 절대 지켜! 🔒 버튼 뒤의 결정 팝업(showApprDecisionPopup)."""
     if request.method not in ['POST']:
@@ -1140,13 +1164,19 @@ def update_approval(request, *args, **kwargs):
     sarang_id = str(body.get('rowIndex') or '').strip()
     status_ko = str(body.get('status') or '').strip()
     reason = str(body.get('reason') or '').strip()[:500]
-    status_map = {'재가': 'approved', '반려': 'rejected', '재가취소': 'pending'}
+    status_map = {'재가': 'approved', '반려': 'rejected', '재가취소': 'pending', '반려취소': 'unreject'}
     enum_val = status_map.get(status_ko)
     if not sarang_id or not enum_val:
         return JsonResponse({'success': False, 'message': 'rowIndex, status 필요'}, status=400)
 
     sabun = request.user['sabun']
     client = DataRouterClient()
+    if enum_val == 'unreject':  # 반려 취소(2026-12-29) — 재가 대기로
+        msg = _cancel_habjaeyang_rejection(client, sarang_id, sabun)
+        if msg:
+            return JsonResponse({'success': False, 'message': msg}, status=400)
+        refresh_telegram_after_approval(client, sarang_id, True)
+        return JsonResponse({'success': True, 'message': '반려 취소 완료! 재가 대기로 돌아갔어요'})
     if enum_val == 'pending':
         msg = _cancel_habjaeyang_approval(client, sarang_id, sabun)
         if msg:
