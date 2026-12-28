@@ -672,13 +672,14 @@ class MatchAlertsTests(SimpleTestCase):
         client = MagicMock()
         client.query.return_value = [{'member_id': '00360322-00097', 'name': '신예은', 'telegram_id': None},
                                      {'member_id': '00380415-00068', 'name': '이어진', 'telegram_id': '111'}]
+        client.query_one.return_value = {'mt': '2026-12-26 19:00'}
         with a, b, c:
             m.notify_name_change(client, 'S1', '김철수', '김철민', '홍길동')
             m.notify_name_change(client, 'S1', '김철민', '김철민', '홍길동')  # 안 바뀌면 안 보냄
         self.assertEqual(len(sent), 1)
         self.assertIn('\n<a href="tg://user?id=111">이어진</a> 신예은', sent[0]['text'])  # 지정 순서, 미연결은 이름만
         self.assertEqual(sent[0]['chat_id'], '-100FR')
-        self.assertIn('3지역 김철수 → <b>김철민</b>', sent[0]['text'])
+        self.assertIn('3지역 · 12/26(토) 19:00 만남\n이름: 김철수 → <b>김철민</b>', sent[0]['text'])
         self.assertIn('수정: 홍길동', sent[0]['text'])
 
     def test_result_reminders(self):
@@ -696,6 +697,36 @@ class MatchAlertsTests(SimpleTestCase):
         self.assertIn('- 130/1440', sql)
         self.assertIn('• 3지역 김철민 (12/26 19:00) /r_36017851 <a href="tg://user?id=333">조하영</a>', sent[0]['text'])
         self.assertEqual(len(sent), 1)
+
+    def test_result_edit_shows_old_then_new(self):
+        from api.telegram import match_alerts as m
+        client = MagicMock()
+        client.query.return_value = []
+        client.query_one.return_value = {'name': '김철민', 'mt': '2026-12-26 19:00', 'deg': '1', 'res': '취소', 'sub': '연락두절'}
+        sent, cfg = [], {'finalReportChatId': '-100FR'}
+
+        def enqueue(meth, payload, **k):
+            sent.append((meth, payload))
+            return {'ok': True, 'result': {'message_id': 55}}
+
+        def patch_cfg(client_, team, patch_, author):
+            for k, v in patch_['resultEditPending'].items():
+                pend = cfg.setdefault('resultEditPending', {})
+                pend.pop(k) if v is None else pend.__setitem__(k, v)
+
+        with patch.object(m, 'load_team_config', side_effect=lambda *a: cfg), patch.object(m, 'patch_team_config', side_effect=patch_cfg), \
+                patch.object(m, 'team_for_sarang', return_value='3'), patch.object(m.tel_router_client, 'enqueue', side_effect=enqueue):
+            m.notify_result_edit(client, 'S1', 'M1', '홍길동')
+            self.assertIn('3지역 김철민 · 12/26(토) 19:00 1차 만남\n결과: 취소(연락두절) → (다시 입력 중…)', sent[-1][1]['text'])
+            client.query_one.return_value = {'name': '김철민', 'mt': '2026-12-26 19:00', 'deg': '1', 'res': '상담연결', 'sub': None}
+            m.finish_result_edit(client, 'M1')
+            self.assertEqual(sent[-1][0], 'editMessageText')
+            self.assertEqual(sent[-1][1]['message_id'], 55)
+            self.assertIn('결과: 취소(연락두절) → <b>상담연결</b>\n수정: 홍길동', sent[-1][1]['text'])
+            self.assertEqual(cfg['resultEditPending'], {})
+            n = len(sent)
+            m.finish_result_edit(client, 'M1')  # 수정 중이 아닌 건은 그대로
+            self.assertEqual(len(sent), n)
 
     def test_reopen_notifies_before_clearing(self):
         from api.views import assets

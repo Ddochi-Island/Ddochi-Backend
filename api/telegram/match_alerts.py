@@ -4,7 +4,7 @@ import logging
 
 from api.telegram import tel_router_client
 from api.telegram.matching_dashboard import team_for_sarang
-from api.telegram.team_config import load_team_config
+from api.telegram.team_config import load_team_config, patch_team_config
 
 logger = logging.getLogger('api.telegram.match_alerts')
 
@@ -52,36 +52,95 @@ def _by(client, actor):
     return (f'\n수정: {html.escape(actor)}' if actor else '') + (f'\n{tags}' if tags else '')
 
 
+_WD = '월화수목금토일'
+
+
+def _when(ymdhm):
+    """'2026-12-26 19:00' → '12/26(토) 19:00'."""
+    import datetime
+    if not ymdhm:
+        return '날짜 미정'
+    d = datetime.datetime.strptime(ymdhm, '%Y-%m-%d %H:%M')
+    return f"{d:%m/%d}({_WD[d.weekday()]}) {d:%H:%M}"
+
+
+def _match_info(client, match_id):
+    """매칭 시도 한 줄 — 이름, 만남 일시, 차수, 결과 라벨('취소(연락두절)'처럼 결과+사유)."""
+    return client.query_one(
+        """SELECT spi.NAME, TO_CHAR(smh.MATCHED_AT, 'YYYY-MM-DD HH24:MI') AS MT, smh.MATCH_DEGREE AS DEG,
+                  mrc.LABEL AS RES, msrc.LABEL AS SUB, smh.RESULT
+             FROM SARANG_MATCH_HISTORIES smh
+             JOIN SARANG s ON s.SARANG_ID = smh.SARANG_ID
+             JOIN SARANG_PERSONAL_INFO spi ON spi.PERSONAL_INFO_ID = s.PERSONAL_INFO_ID
+             LEFT JOIN MATCH_RESULT_CODES mrc ON mrc.RESULT_CODE = smh.RESULT
+             LEFT JOIN MATCH_SUB_REASON_CODES msrc ON msrc.RESULT_CODE = smh.RESULT AND msrc.SUB_CODE = smh.SUB_REASON
+            WHERE smh.MATCH_ID = :1""",
+        [match_id],
+    )
+
+
+def _label(info):
+    res, sub = info.get('res') or info.get('result'), info.get('sub')
+    if not res:
+        return None
+    return f'{res}({sub})' if sub and sub != res else res
+
+
 def notify_name_change(client, sarang_id, old, new, actor=None):
     """알림 실패가 수정 자체를 막지 않게 — 예외는 로그만."""
     if not old or old == new:
         return
     try:
-        _send(client, f'✏️ <b>섭외자 이름 수정</b>\n{_region(client, sarang_id)}{html.escape(old)} → <b>{html.escape(new)}</b>{_by(client, actor)}')
+        mt = client.query_one(
+            """SELECT TO_CHAR(MATCHED_AT, 'YYYY-MM-DD HH24:MI') AS MT FROM SARANG_MATCH_HISTORIES WHERE SARANG_ID = :1
+                ORDER BY MATCH_DEGREE DESC, ATTEMPT_COUNT DESC FETCH FIRST 1 ROWS ONLY""", [sarang_id],
+        )
+        when = f" · {_when(mt['mt'])} 만남" if mt and mt.get('mt') else ''
+        _send(client, f'✏️ <b>섭외자 이름 수정</b>\n{_region(client, sarang_id).strip() or "-"}{when}\n'
+                      f'이름: {html.escape(old)} → <b>{html.escape(new)}</b>{_by(client, actor)}')
     except Exception:
         logger.warning('[match_alerts] name change notify failed', exc_info=True)
 
 
+def _result_text(client, p, new):
+    return (f"✏️ <b>매칭 결과 수정</b>\n{p['region']}{html.escape(p['name'])} · {p['when']} {p['deg']}차 만남\n"
+            f"결과: {html.escape(p['old'])} → {f'<b>{html.escape(new)}</b>' if new else '(다시 입력 중…)'}{_by(client, p.get('actor'))}")
+
+
 def notify_result_edit(client, sarang_id, match_id, actor=None):
-    """결과를 되돌리기 직전에 부름(지워질 결과 라벨을 읽어야 해서)."""
+    """결과를 되돌리기 직전에 부름(지워질 결과를 읽어야 해서). 메시지 id를 남겨두고, 새 결과가 들어오면
+    finish_result_edit이 같은 메시지를 '이전 → 새 결과'로 고침(2026-12-29 — 뭐에서 뭐로 바뀌었는지 보이게)."""
     try:
-        r = client.query_one(
-            """SELECT spi.NAME, TO_CHAR(smh.MATCHED_AT, 'MM/DD HH24:MI') AS MT, COALESCE(msrc.LABEL, mrc.LABEL, smh.RESULT) AS LABEL
-                 FROM SARANG_MATCH_HISTORIES smh
-                 JOIN SARANG s ON s.SARANG_ID = smh.SARANG_ID
-                 JOIN SARANG_PERSONAL_INFO spi ON spi.PERSONAL_INFO_ID = s.PERSONAL_INFO_ID
-                 LEFT JOIN MATCH_RESULT_CODES mrc ON mrc.RESULT_CODE = smh.RESULT
-                 LEFT JOIN MATCH_SUB_REASON_CODES msrc ON msrc.RESULT_CODE = smh.RESULT AND msrc.SUB_CODE = smh.SUB_REASON
-                WHERE smh.MATCH_ID = :1""",
-            [match_id],
-        )
-        if not r:
+        info = _match_info(client, match_id)
+        if not info:
             return
-        when = f" ({r['mt']})" if r['mt'] else ''
-        _send(client, f"✏️ <b>매칭 결과 수정</b>\n{_region(client, sarang_id)}{html.escape(r['name'] or '-')}{when}\n"
-                      f"'{html.escape(r['label'] or '-')}' 결과를 지우고 다시 입력해요{_by(client, actor)}")
+        p = {'sarang': sarang_id, 'region': _region(client, sarang_id), 'name': info['name'] or '-', 'when': _when(info['mt']),
+             'deg': info['deg'] or '1', 'old': _label(info) or '-', 'actor': actor}
+        chat_id = load_team_config(client, TEAM_ID).get('finalReportChatId')
+        if not chat_id:
+            return
+        res = tel_router_client.enqueue('sendMessage', {'chat_id': chat_id, 'text': _result_text(client, p, None), 'parse_mode': 'HTML'},
+                                        await_result=True)
+        msg_id = ((res or {}).get('result') or {}).get('message_id')
+        if msg_id:
+            patch_team_config(client, TEAM_ID, {'resultEditPending': {match_id: {**p, 'chat': chat_id, 'msg': msg_id}}}, 'system')
     except Exception:
         logger.warning('[match_alerts] result edit notify failed', exc_info=True)
+
+
+def finish_result_edit(client, match_id):
+    """결과 입력 직후 — 이 시도가 '다시 입력 중'이던 수정 건이면 알림 메시지를 새 결과로 고침."""
+    try:
+        p = (load_team_config(client, TEAM_ID).get('resultEditPending') or {}).get(match_id)
+        if not p:
+            return
+        info = _match_info(client, match_id)
+        new = (info and _label(info)) or '-'
+        tel_router_client.enqueue('editMessageText', {'chat_id': p['chat'], 'message_id': p['msg'],
+                                                      'text': _result_text(client, p, new), 'parse_mode': 'HTML'})
+        patch_team_config(client, TEAM_ID, {'resultEditPending': {match_id: None}}, 'system')
+    except Exception:
+        logger.warning('[match_alerts] result edit finish failed', exc_info=True)
 
 
 def send_result_reminders(client):

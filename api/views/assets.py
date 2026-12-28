@@ -19,7 +19,7 @@ from api.auth.gate import get_author_context, require_jwt, viewer_regions
 from api.clients.data_router import DataRouterClient, DataRouterError
 from api.telegram.final_report_gate import gated
 from api.telegram.habjaeyang import PRIOR_HJ_COLS, _build_text as _build_hj_text, _fetch as _fetch_hj, prior_hj_label, send_habjaeyang_to_telegram
-from api.telegram.match_alerts import member_name, notify_name_change, notify_result_edit
+from api.telegram.match_alerts import finish_result_edit, member_name, notify_name_change, notify_result_edit
 from api.telegram.matching_dashboard import refresh_matching_dashboard_for_sarang
 from api.telegram.shed_union_dashboards import refresh_shed_sched, refresh_shed_tm, refresh_shed_unified, shed_groups_for_sarang
 from api.telegram.team_stats import refresh_team_stats_for_sarang
@@ -1247,6 +1247,7 @@ def record_match_result(client, sarang_id, result_val, sub_reason):
     if stage_stmt:
         stmts.append(stage_stmt)
     client.tx(stmts)
+    finish_result_edit(client, cur['match_id'])  # 결과 수정 중이던 건이면 취합방 알림을 '이전 → 새 결과'로
     try:
         refresh_matching_dashboard_for_sarang(client, sarang_id)
     except Exception:
@@ -1368,6 +1369,7 @@ def record_postpone(client, sarang_id, log_type, new_date, sabun, reason='', sub
     if stage_stmt:
         stmts.append(stage_stmt)
     client.tx(stmts)
+    finish_result_edit(client, cur['match_id'])
 
     try:
         refresh_matching_dashboard_for_sarang(client, sarang_id)
