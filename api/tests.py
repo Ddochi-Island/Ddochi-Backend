@@ -686,20 +686,30 @@ class MatchAlertsTests(SimpleTestCase):
         self.assertIn('수정: 홍길동', sent[0]['text'])
 
     def test_result_reminders(self):
+        """지역별 만남취합창 — 전팀+인도자, 교사는 인도자와 같은 지역일 때만(2026-12-30)"""
         from api.telegram import match_alerts as m
         client = MagicMock()
-        client.query.return_value = [{'sarang_id': 'a' * 24 + '36017851', 'name': '김철민', 'mt': '12/26 19:00'}]
+        client.query.return_value = [
+            {'sarang_id': 'a' * 24 + '36017851', 'name': '김철민', 'mt': '12/26 19:00', 'team': '3',
+             'g_name': '인도A', 'g_tg': '444', 't_name': '교사A', 't_tg': '555', 't_team': '3'},
+            {'sarang_id': 'b' * 24 + '11112222', 'name': '이영희', 'mt': '12/26 19:05', 'team': '5',
+             'g_name': '인도B', 'g_tg': None, 't_name': '교사B', 't_tg': '666', 't_team': '3'}]
         sent = []
-        a, b, c = self._patches(m, sent)
-        with a, b, c, patch('api.telegram.final_report._leaders', return_value={'3': [{'name': '조하영', 'telegram_id': '333'}]}):
-            self.assertEqual(m.send_result_reminders(client), {'sent': True, 'count': 1})
+        cfgs = {'3': {'matchingChatId': '-1003'}, '5': {'matchingChatId': '-1005'}}
+        with patch.object(m, 'load_team_config', side_effect=lambda c, t: cfgs.get(t, {})), \
+                patch.object(m.tel_router_client, 'enqueue', side_effect=lambda meth, p, **k: sent.append(p)), \
+                patch('api.telegram.final_report._leaders', return_value={'3': [{'name': '조하영', 'telegram_id': '333'}]}):
+            self.assertEqual(m.send_result_reminders(client), {'sent': 2, 'count': 2})
             client.query.return_value = []
             self.assertEqual(m.send_result_reminders(client)['count'], 0)
         sql = client.query.call_args[0][0]
         self.assertIn('- 120/1440', sql)
         self.assertIn('- 130/1440', sql)
-        self.assertIn('• 3지역 김철민 (12/26 19:00) /r_36017851 <a href="tg://user?id=333">조하영</a>', sent[0]['text'])
-        self.assertEqual(len(sent), 1)
+        by_chat = {p['chat_id']: p['text'] for p in sent}
+        self.assertIn('• 김철민 (12/26 19:00) /r_36017851 <a href="tg://user?id=333">조하영</a> '
+                      '<a href="tg://user?id=444">인도A</a> <a href="tg://user?id=555">교사A</a>', by_chat['-1003'])
+        self.assertIn('• 이영희 (12/26 19:05) /r_11112222 인도B', by_chat['-1005'])
+        self.assertNotIn('교사B', by_chat['-1005'])
 
     def test_result_edit_shows_old_then_new(self):
         from api.telegram import match_alerts as m

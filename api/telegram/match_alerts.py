@@ -1,4 +1,4 @@
-# 전도팀장 취합방 알림 — 섭외자 이름 수정·매칭 결과 수정, 만남 2시간 지나도 결과 없는 건(2026-12-26)
+# 매칭 알림 — 이름·결과 수정은 전도팀장 취합방, 만남 2시간 지나도 결과 없는 건은 지역별 만남취합창(2026-12-30)
 import html
 import logging
 
@@ -151,26 +151,46 @@ def finish_result_edit(client, match_id):
 
 
 def send_result_reminders(client):
-    """10분마다 — 만남 시각에서 2시간이 지난 지 10분 안 된, 결과 없는 매칭을 한 메시지로."""
+    """10분마다 — 만남 2시간 지난 지 10분 안 된, 결과 없는 매칭을 지역별 만남취합창(matchingChatId)에.
+    태그 = 전도팀장 + 인도자, 교사가 인도자와 같은 지역이면 교사도(2026-12-30)."""
     rows = client.query(
-        f"""SELECT s.SARANG_ID, spi.NAME, TO_CHAR(smh.MATCHED_AT, 'MM/DD HH24:MI') AS MT
+        f"""SELECT s.SARANG_ID, spi.NAME, TO_CHAR(smh.MATCHED_AT, 'MM/DD HH24:MI') AS MT, gmah.REGION_CODE AS TEAM,
+                   gm.NAME AS G_NAME, gm.TELEGRAM_ID AS G_TG, tm.NAME AS T_NAME, tm.TELEGRAM_ID AS T_TG, tmah.REGION_CODE AS T_TEAM
               FROM SARANG_MATCH_HISTORIES smh
               JOIN SARANG s ON s.SARANG_ID = smh.SARANG_ID AND s.DELETED_AT IS NULL
               JOIN SARANG_PERSONAL_INFO spi ON spi.PERSONAL_INFO_ID = s.PERSONAL_INFO_ID
+              LEFT JOIN SARANG_HAB_JAE_YANG hj ON hj.SARANG_ID = s.SARANG_ID AND hj.IS_ACTIVE = 1
+              LEFT JOIN MEMBERS gm ON gm.MEMBER_ID = hj.GUIDE_MEMBER_ID
+              LEFT JOIN MEMBER_AFFILIATION_HISTORIES gmah ON gmah.MEMBER_ID = hj.GUIDE_MEMBER_ID AND gmah.IS_CURRENT = 1
+              LEFT JOIN MEMBERS tm ON tm.MEMBER_ID = hj.TEACHER_MEMBER_ID
+              LEFT JOIN MEMBER_AFFILIATION_HISTORIES tmah ON tmah.MEMBER_ID = hj.TEACHER_MEMBER_ID AND tmah.IS_CURRENT = 1
              WHERE smh.RESULT IS NULL
                AND smh.MATCHED_AT <= {_KST_NOW} - {REMIND_AFTER_HOURS * 60}/1440
                AND smh.MATCHED_AT > {_KST_NOW} - {REMIND_AFTER_HOURS * 60 + REMIND_WINDOW_MIN}/1440
              ORDER BY smh.MATCHED_AT"""
     )
     if not rows:
-        return {'sent': False, 'count': 0}
+        return {'sent': 0, 'count': 0}
     from api.telegram.final_report import _leaders
-    leaders = _leaders(client)  # 지역 → 담당 전도팀장(태그)
-    lines = []
+    leaders = _leaders(client)  # 지역 → 담당 전도팀장
+    by_team = {}
     for r in rows:
-        team = team_for_sarang(client, r['sarang_id'])
-        tags = ' '.join(_tag(x) for x in leaders.get(str(team), []))
-        lines.append(f"• {f'{team}지역 ' if team else ''}{html.escape(r['name'] or '-')} ({r['mt']}) /r_{r['sarang_id'][-8:].upper()}"
-                     + (f' {tags}' if tags else ''))
-    text = f'⏰ <b>만남 {REMIND_AFTER_HOURS}시간이 지났는데 결과 입력이 안 됐어요</b>\n' + '\n'.join(lines) + '\n결과 입력해주세요!'
-    return {'sent': _send(client, text), 'count': len(rows)}
+        team = r.get('team') or team_for_sarang(client, r['sarang_id'])  # 인도자 없으면 소개자/유입자 지역
+        tags = list(leaders.get(str(team), []))
+        if r.get('g_name'):
+            tags.append({'name': r['g_name'], 'telegram_id': r.get('g_tg')})
+        if r.get('t_name') and r.get('t_team') and str(r['t_team']) == str(r.get('team')):
+            tags.append({'name': r['t_name'], 'telegram_id': r.get('t_tg')})
+        tag = ' '.join(_tag(x) for x in tags)
+        by_team.setdefault(str(team), []).append(
+            f"• {html.escape(r['name'] or '-')} ({r['mt']}) /r_{r['sarang_id'][-8:].upper()}" + (f' {tag}' if tag else ''))
+    sent = 0
+    for team, lines in by_team.items():
+        chat_id = load_team_config(client, team).get('matchingChatId') if team != 'None' else None
+        if not chat_id:
+            logger.warning('[match_alerts] %s지역 만남취합창 없음 — 결과 입력 알림 %d건 못 보냄', team, len(lines))
+            continue
+        text = f'⏰ <b>만남 {REMIND_AFTER_HOURS}시간이 지났는데 결과 입력이 안 됐어요</b>\n' + '\n'.join(lines) + '\n결과 입력해주세요!'
+        tel_router_client.enqueue('sendMessage', {'chat_id': chat_id, 'text': text, 'parse_mode': 'HTML'})
+        sent += 1
+    return {'sent': sent, 'count': len(rows)}
