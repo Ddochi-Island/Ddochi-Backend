@@ -77,7 +77,8 @@ def _head(row):
 
 _MEET_PROMPT = '만남이 진행됐어?'
 _BOTH = {label for label, _, sub in ENDINGS if sub in {
-    'ENV_UNFIT', 'WARINESS', 'DUPLICATE_RECRUIT', 'MENTAL_HEALTH', 'PERSONALITY_UNFIT',
+    'ENV_UNFIT', 'WARINESS', 'DUPLICATE_RECRUIT',
+    'MENTAL_HEALTH', 'PERSONALITY_UNFIT', 'LACK_OF_THIRST',
 }}
 
 
