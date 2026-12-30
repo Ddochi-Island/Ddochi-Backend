@@ -25,12 +25,16 @@ async def handle_callback_query(http_client, cq):
             })
         return
 
+    chat_type = (message.get('chat') or {}).get('type')
+    if verdict['action'] == 'mrtest' and (chat_type != 'private' or chat_id != from_id):
+        return
+
     toast = '⚠️ 처리 실패'
     try:
         resp = await http_client.post(
             f'{config.MAIN_SERVER_URL}/internal/telegram/callback',
             json={
-                'action': verdict['action'], 'args': verdict['args'],
+                'action': verdict['action'], 'args': verdict['args'], 'chatType': chat_type,
                 'chatId': chat_id, 'messageId': message_id, 'fromId': str(from_id or ''),
             },
             headers={'Authorization': f'Bearer {config.MAIN_INTERNAL_TELEGRAM_TOKEN}'},

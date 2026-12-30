@@ -82,14 +82,7 @@ _BOTH = {label for label, _, sub in ENDINGS if sub in {
 }}
 
 
-def _result_keyboard(chat_id, short, met=None):
-    def button(label, code):
-        return {'text': label, 'callback_data': _cb(chat_id, short, code)}
-
-    if met is None:
-        return {'inline_keyboard': [[button('⭕️ 만났어', 'M1'), button('❌ 안 만났어', 'M0')]]}
-
-    buttons = []
+def result_options(met):
     for label, code in FLAT:
         if label in _BOTH:
             code += 'm' if met else 'n'
@@ -98,7 +91,17 @@ def _result_keyboard(chat_id, short, met=None):
                 continue
         elif (code[0] in ('W', 'S')) != met:
             continue
-        buttons.append(button(label, code))
+        yield label, code
+
+
+def _result_keyboard(chat_id, short, met=None, *, signer=_cb):
+    def button(label, code):
+        return {'text': label, 'callback_data': signer(chat_id, short, code)}
+
+    if met is None:
+        return {'inline_keyboard': [[button('⭕️ 만났어', 'M1'), button('❌ 안 만났어', 'M0')]]}
+
+    buttons = [button(label, code) for label, code in result_options(met)]
     rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
     return {'inline_keyboard': rows + [[button('← 만남 여부 다시 선택', 'b')]]}
 

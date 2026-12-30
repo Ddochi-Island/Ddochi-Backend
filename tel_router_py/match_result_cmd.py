@@ -15,7 +15,7 @@ DATE_TAG_RE = re.compile(r'#r_([0-9A-Fa-f]{8})([DS]\d?)')  # 밀림은 사유 �
 
 def is_command(text):
     t = text.strip()
-    return bool(CMD_RE.match(t) or NAME_RE.match(t))
+    return t == '/r_test' or bool(CMD_RE.match(t) or NAME_RE.match(t))
 
 
 def date_reply_target(message):
@@ -46,6 +46,10 @@ async def handle_command(http_client, message):
         return
     body = {'mode': 'start', 'chatId': chat_id, 'replyTo': message.get('message_id'),
             'fromId': str((message.get('from') or {}).get('id') or '')}
+    if text == '/r_test':
+        if (message.get('chat') or {}).get('type') == 'private' and str(chat_id) == body['fromId']:
+            await _forward(http_client, {**body, 'mode': 'sandbox', 'chatType': 'private'})
+        return
     m = CMD_RE.match(text)
     if m:
         body['shortCode'] = m.group(1).upper()

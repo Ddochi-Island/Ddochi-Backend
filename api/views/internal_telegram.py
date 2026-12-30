@@ -277,6 +277,10 @@ def telegram_callback(request, *args, **kwargs):
     message_id = body.get('messageId')
     telegram_id = str(body.get('fromId') or '').strip() or None
 
+    if action == 'mrtest':
+        from api.telegram import match_sandbox
+        return JsonResponse(match_sandbox.dispatch(body, args_str))
+
     client = DataRouterClient()
     if action == match_result_input.ACTION:  # 매칭 결과 버튼(/r_)
         return JsonResponse(match_result_input.handle_callback(
@@ -304,6 +308,10 @@ def telegram_match_result(request, *args, **kwargs):
     if not check_internal_auth(request):
         return JsonResponse({'error': 'unauthorized'}, status=401)
     body = _json_body(request)
+    if body.get('mode') == 'sandbox':
+        from api.telegram import match_sandbox
+        return JsonResponse(match_sandbox.dispatch(body))
+
     short = str(body.get('shortCode') or '').strip().upper()
     chat_id = body.get('chatId')
     telegram_id = str(body.get('fromId') or '').strip() or None
