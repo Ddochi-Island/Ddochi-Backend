@@ -552,7 +552,7 @@ _RESULT_SUB_REASON_MAP = {
     '중복섭외': ('CANCEL', 'DUPLICATE_RECRUIT'), '병가': ('CANCEL', 'SICK_LEAVE'),
 }
 # 만났는지 물어보는 결과(2026-11-25) — 만났으면 ⭕️(탈락·비합), 안 만났으면 ❌(취소). 같은 사유 코드를 결과만 바꿔 저장
-MET_ASK = {'경계심': ('DROPOUT', 'WARINESS'), '중복섭외': ('DROPOUT', 'DUPLICATE_RECRUIT'),
+MET_ASK = {'갈급부족': ('DROPOUT', 'LACK_OF_THIRST'), '경계심': ('DROPOUT', 'WARINESS'), '중복섭외': ('DROPOUT', 'DUPLICATE_RECRUIT'),
            '정신질환': ('UNFIT', 'MENTAL_HEALTH'), '인성비합': ('UNFIT', 'PERSONALITY_UNFIT')}
 
 
